@@ -11,6 +11,7 @@ import { solarPosition, sunDirection } from './sun.js';
 import { Atmosphere } from './scene/atmosphere.js';
 import { createCountryside } from './scene/countryside.js';
 import { createSequoiaGrove } from './scene/sequoia-grove.js';
+import { createBox } from './scene/box.js';
 import { createTestRoom } from './scene/test-room.js';
 import { createWindowFrame } from './scene/window-frame.js';
 
@@ -30,11 +31,12 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene();
 // Its projection is set every frame by applyWindowProjection; never call updateProjectionMatrix().
 const camera = new THREE.PerspectiveCamera();
-const atmosphere = new Atmosphere(scene, renderer);
-const views = { countryside: createCountryside, sequoias: createSequoiaGrove, room: createTestRoom };
+const views = { countryside: createCountryside, sequoias: createSequoiaGrove, box: createBox, room: createTestRoom };
 const outside = (views[settings.get('scene')] ?? createCountryside)(settings.get('quality'));
 outside.setWindowHeight(settings.get('windowHeight'));
 scene.add(outside.group);
+/** The sky and its light, unless the view is indoors. */
+const atmosphere = outside.indoors ? null : new Atmosphere(scene, renderer);
 if (outside.look) atmosphere.setLook(outside.look);
 let windowFrame = null;
 let framedSize = null;
@@ -61,6 +63,7 @@ function placeFrame(pane, rebuild = false) {
 placeFrame(picture());
 
 function placeSun() {
+    if (!atmosphere) return;
     let date = new Date();
     if (!settings.get('clock')) {
         date = new Date();
@@ -188,7 +191,7 @@ function frame(frameTime) {
         showReadout();
     }
     outside.update(t);
-    atmosphere.update(dt);
+    atmosphere?.update(dt);
     renderer.render(scene, camera);
     recorder.drawn(frameTime, now, eye, wasTracked);
 

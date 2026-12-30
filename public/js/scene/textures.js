@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { seededRandom } from './random.js';
 
-function canvasTexture(size, draw, { srgb = true, repeat = false } = {}) {
+/** A texture from `draw(context, size)` on a square canvas. */
+export function canvasTexture(size, draw, { srgb = true, repeat = false } = {}) {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = size;
     draw(canvas.getContext('2d'), size);
@@ -11,6 +12,35 @@ function canvasTexture(size, draw, { srgb = true, repeat = false } = {}) {
     if (repeat) texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
     texture.anisotropy = 4;
     return texture;
+}
+
+/** Boards of pale wood lying side by side, their grain running across. */
+export function plankTexture(boards) {
+    const random = seededRandom(31);
+    return canvasTexture(1024, (g, s) => {
+        const height = s / boards;
+        for (let b = 0; b < boards; b++) {
+            const y = b * height, hue = 31 + random() * 5, light = 60 + random() * 9;
+            g.fillStyle = `hsl(${hue}, 45%, ${light}%)`;
+            g.fillRect(0, y, s, height);
+            g.save();
+            g.beginPath();
+            g.rect(0, y, s, height);
+            g.clip();
+            for (let i = 0; i < 45; i++) {
+                const at = y + random() * height, bend = (random() - 0.5) * 24;
+                g.strokeStyle = `hsla(${hue - 6}, 45%, ${light - 22}%, ${0.08 + random() * 0.22})`;
+                g.lineWidth = 0.6 + random() * 2;
+                g.beginPath();
+                g.moveTo(0, at);
+                g.bezierCurveTo(s * 0.3, at + bend, s * 0.7, at - bend, s, at + bend / 2);
+                g.stroke();
+            }
+            g.restore();
+            g.fillStyle = 'rgba(50, 28, 10, 0.6)';
+            g.fillRect(0, y, s, 3);
+        }
+    });
 }
 
 /** A cluster of leaves on transparency: the card a tree's crown is built from. */

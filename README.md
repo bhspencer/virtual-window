@@ -138,7 +138,7 @@ public/js/face-worker.js      the face landmarker, in a worker
 public/js/recorder.js         records a session's measurements to a file
 public/js/sun.js              the sun's position for a time and place
 public/js/settings.js         the settings and their defaults
-public/js/scene/              terrain, grass, trees, props, clouds, atmosphere, window frame, test room
+public/js/scene/              terrain, grass, trees, props, clouds, atmosphere, window frame, box, test room
 public/vendor/, public/models/  three.js, MediaPipe and the face model (scripts/vendor.sh)
 test/                         node --test
 ```
