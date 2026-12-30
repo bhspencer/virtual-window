@@ -178,11 +178,7 @@ function frame(frameTime) {
     placeFrame(pane);
     const lean = settings.get('screenLean') * Math.PI / 180;
     applyWindowProjection(camera, { x: eye.x - pane.cx, y: eye.y - pane.cy, z: Math.max(0.05, eye.z) }, pane.w, pane.h, 40000, lean);
-    outside.update(t);
-    atmosphere.update(dt);
-    renderer.render(scene, camera);
-    recorder.drawn(frameTime, now, eye, wasTracked);
-
+    // Before drawing: a change of resolution clears the picture.
     frames++;
     if (now - fpsSince > 1000) {
         fps = frames * 1000 / (now - fpsSince);
@@ -191,6 +187,11 @@ function frame(frameTime) {
         keepUp();
         showReadout();
     }
+    outside.update(t);
+    atmosphere.update(dt);
+    renderer.render(scene, camera);
+    recorder.drawn(frameTime, now, eye, wasTracked);
+
     if (!$('preview').hidden) drawPreview();
 }
 requestAnimationFrame(frame);
@@ -457,18 +458,39 @@ function showReadout() {
     ].join('\n');
 }
 
+/** The webcam's picture with the tracked face drawn over it: its mesh, its features and the two eye points. */
+let previewed = null;
 function drawPreview() {
     const canvas = $('preview');
     const g = canvas.getContext('2d');
     const video = tracker.video;
     if (video.readyState < 2) return;
-    g.drawImage(video, 0, 0, canvas.width, canvas.height);
     const latest = tracker.latest;
+    // Only when there's something new: the window itself needs the time.
+    const showing = `${video.currentTime} ${latest?.at}`;
+    if (showing === previewed) return;
+    previewed = showing;
+    g.drawImage(video, 0, 0, canvas.width, canvas.height);
     if (!latest || performance.now() - latest.at > 500) return;
-    g.fillStyle = '#8fc1ff';
-    for (const p of [latest.face.left, latest.face.right]) {
+    const { landmarks, face } = latest;
+    const join = (pairs, colour, width) => {
         g.beginPath();
-        g.arc(p.x * canvas.width, p.y * canvas.height, 4, 0, Math.PI * 2);
+        for (const [from, to] of pairs) {
+            g.moveTo(landmarks[from].x * canvas.width, landmarks[from].y * canvas.height);
+            g.lineTo(landmarks[to].x * canvas.width, landmarks[to].y * canvas.height);
+        }
+        g.strokeStyle = colour;
+        g.lineWidth = width;
+        g.stroke();
+    };
+    if (tracker.drawing) {
+        join(tracker.drawing.mesh, 'rgba(143, 193, 255, 0.35)', 1);
+        join(tracker.drawing.outlines, 'rgba(143, 193, 255, 0.95)', 2);
+    }
+    g.fillStyle = '#ffd166';
+    for (const p of [face.left, face.right]) {
+        g.beginPath();
+        g.arc(p.x * canvas.width, p.y * canvas.height, 5, 0, Math.PI * 2);
         g.fill();
     }
 }

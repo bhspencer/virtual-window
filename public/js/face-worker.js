@@ -19,7 +19,9 @@ const handlers = {
             console.warn('The GPU face landmarker failed; using the CPU', e);
             landmarker = await create('CPU');
         }
-        return {};
+        // Which landmarks to join up to draw the face: a fine mesh, and the outlines of its features.
+        const pairs = (connections) => connections.map(({ start, end }) => [start, end]);
+        return { mesh: pairs(FaceLandmarker.FACE_LANDMARKS_TESSELATION), outlines: pairs(FaceLandmarker.FACE_LANDMARKS_CONTOURS) };
     },
     async detect({ frame, at }) {
         try {

@@ -15,10 +15,12 @@ export class HeadTracker {
         this.video.muted = true;
         this.filters = eyeFilters();
         this.distance = new DistanceMeter();
-        /** The latest: raw (unsmoothed eye), face (for drawing), when it was photographed (taken) and found (at), ms. */
+        /** The latest: raw (unsmoothed eye), face (for drawing), when it was photographed (taken) and found (at), ms; and all its landmarks. */
         this.latest = null;
         this.running = false;
         this.detectionsPerSecond = 0;
+        /** Which landmarks to join up to draw the face: its mesh and outlines, as pairs of indices. */
+        this.drawing = null;
         /** Milliseconds from a frame being taken to its face being found, averaged. */
         this.delay = 0;
         /** The webcam: its name, and if it's one we know, its model and field of view. */
@@ -64,7 +66,7 @@ export class HeadTracker {
         const delegate = this.settings.get('trackerDelegate');
         if (!this.worker || this.delegate !== delegate) {
             if (!this.worker) this.startWorker();
-            await this.ask({ type: 'start', delegate, base: new URL('../', import.meta.url).href });
+            this.drawing = await this.ask({ type: 'start', delegate, base: new URL('../', import.meta.url).href });
             this.delegate = delegate;
         }
         this.running = true;
@@ -149,7 +151,7 @@ export class HeadTracker {
         this.measureEyeSpacing(landmarks, face);
         const smoothing = this.settings.get('smoothing');
         for (const axis of ['x', 'y', 'z']) this.filters[axis].add(raw[axis], taken / 1000, smoothing);
-        this.latest = { raw, face, taken, at: now };
+        this.latest = { raw, face, landmarks, taken, at: now };
         return raw;
     }
 
