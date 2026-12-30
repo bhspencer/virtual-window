@@ -10,6 +10,7 @@ import { solarPosition, sunDirection } from './sun.js';
 import { Atmosphere } from './scene/atmosphere.js';
 import { createCountryside } from './scene/countryside.js';
 import { createSequoiaGrove } from './scene/sequoia-grove.js';
+import { createTestRoom } from './scene/test-room.js';
 import { createWindowFrame } from './scene/window-frame.js';
 
 const settings = new Settings();
@@ -29,7 +30,8 @@ const scene = new THREE.Scene();
 // Its projection is set every frame by applyWindowProjection; never call updateProjectionMatrix().
 const camera = new THREE.PerspectiveCamera();
 const atmosphere = new Atmosphere(scene, renderer);
-const outside = (settings.get('scene') === 'sequoias' ? createSequoiaGrove : createCountryside)(settings.get('quality'));
+const views = { countryside: createCountryside, sequoias: createSequoiaGrove, room: createTestRoom };
+const outside = (views[settings.get('scene')] ?? createCountryside)(settings.get('quality'));
 outside.setWindowHeight(settings.get('windowHeight'));
 scene.add(outside.group);
 if (outside.look) atmosphere.setLook(outside.look);
@@ -44,14 +46,16 @@ function picture() {
 
 /** The frame around the pane, rebuilt when the pane's size changes (a setting, or the browser window). */
 function placeFrame(pane, rebuild = false) {
-    const size = `${pane.w.toFixed(3)}x${pane.h.toFixed(3)}`;
+    const lean = settings.get('screenLean') * Math.PI / 180;
+    const size = `${pane.w.toFixed(3)}x${pane.h.toFixed(3)}x${lean}`;
     if (rebuild || size !== framedSize) {
         if (windowFrame) scene.remove(windowFrame);
-        windowFrame = createWindowFrame(settings.get('frame'), pane.w, pane.h);
+        windowFrame = createWindowFrame(outside.setPane ? 'none' : settings.get('frame'), pane.w, pane.h);
+        windowFrame.rotation.x = -lean;
         scene.add(windowFrame);
+        outside.setPane?.(pane.w, pane.h, lean);
         framedSize = size;
     }
-    windowFrame.rotation.x = -settings.get('screenLean') * Math.PI / 180;
 }
 placeFrame(picture());
 
@@ -95,7 +99,6 @@ window.addEventListener('unhandledrejection', (e) => notice(`Something went wron
 const tracker = new HeadTracker(settings);
 const resting = () => ({ x: 0, y: 0, z: settings.get('restingDistance') / 100 });
 let eye = resting();
-let following = false;
 let mouseEye = null;
 let mouseDistance = null;
 
@@ -103,30 +106,35 @@ let mouseDistance = null;
 function targetEye(now) {
     const latest = tracker.latest;
     if (tracker.running && latest && now - latest.at < 1200) {
-        const eye = settings.get('followDistance') ? latest.eye : { ...latest.eye, z: settings.get('restingDistance') / 100 };
+        const eye = tracker.eyeAt(now);
+        if (!settings.get('followDistance')) eye.z = settings.get('restingDistance') / 100;
         return { eye, tracked: true };
     }
     if (!tracker.running && mouseEye) return { eye: mouseEye, tracked: false };
     return { eye: resting(), tracked: false };
 }
 
-let lostAt = null;
+let wasTracked = false;
+/** On finding a face: how far the view was from where it should be, shrinking away to nothing. */
+let catchUp = { x: 0, y: 0, z: 0 };
 function updateEye(now, dt) {
     const target = targetEye(now);
-    if (target.tracked && following) {
-        eye = { ...target.eye };
-        lostAt = null;
+    if (target.tracked) {
+        if (!wasTracked) for (const axis of ['x', 'y', 'z']) catchUp[axis] = eye[axis] - target.eye[axis];
+        wasTracked = true;
+        // The face itself is followed at once throughout: only the jump to it is eased.
+        const left = Math.exp(-dt / 0.15);
+        for (const axis of ['x', 'y', 'z']) {
+            catchUp[axis] *= left;
+            eye[axis] = target.eye[axis] + catchUp[axis];
+        }
         return;
     }
-    if (!target.tracked && tracker.running && lostAt === null) {
-        lostAt = now;
-        tracker.resetSmoothing();
-    }
-    // Glide to it: on finding a face, on losing one, and following the mouse.
-    const k = 1 - Math.exp(-dt / (target.tracked ? 0.25 : mouseEye && !tracker.running ? 0.08 : 0.9));
+    if (wasTracked) tracker.resetSmoothing();
+    wasTracked = false;
+    // Glide back to the resting viewpoint, or follow the mouse.
+    const k = 1 - Math.exp(-dt / (mouseEye && !tracker.running ? 0.08 : 0.9));
     for (const axis of ['x', 'y', 'z']) eye[axis] += (target.eye[axis] - eye[axis]) * k;
-    const gap = Math.hypot(target.eye.x - eye.x, target.eye.y - eye.y, target.eye.z - eye.z);
-    following = target.tracked && gap < 0.01;
 }
 
 // Without a camera: the pointer's position over the window moves the eye across a metre-wide space;
@@ -212,8 +220,8 @@ function buildForm() {
                 input.value = settings.get(s.key);
                 // Entered by hand: not to be overridden by the automatic values.
                 if (s.key === 'cameraFov') settings.set('cameraFovSource', 'entered');
-                if (s.key === 'ipd' && settings.get('ipdAuto')) {
-                    settings.set('ipdAuto', false);
+                if (s.key === 'eyeSpacing' && settings.get('measureEyes')) {
+                    settings.set('measureEyes', false);
                     buildForm();
                 }
             });
@@ -334,7 +342,7 @@ $('calibrate').addEventListener('click', () => {
         return;
     }
     const distance = Number($('calibration-distance').value) / 100;
-    const hfov = calibrateHfov(latest.face, settings.get('ipd') / 1000, distance);
+    const hfov = calibrateHfov(latest.face, settings.get('eyeSpacing') / 1000, distance);
     if (!(hfov > 20 && hfov < 150)) {
         $('calibration-result').textContent = `That gives ${hfov.toFixed(1)}°, which can't be right: check the distance.`;
         return;
@@ -370,16 +378,16 @@ function showTrackingDetails() {
     const lines = [];
     const latest = tracker.latest;
     if (latest && performance.now() - latest.at < 1200) {
-        lines.push(`You're about ${Math.round(latest.eye.z * 100)} cm from the screen, ${Math.round(Math.abs(latest.eye.x) * 100)} cm ${latest.eye.x < 0 ? 'left' : 'right'} of its centre.`);
+        lines.push(`You're about ${Math.round(latest.raw.z * 100)} cm from the screen, ${Math.round(Math.abs(latest.raw.x) * 100)} cm ${latest.raw.x < 0 ? 'left' : 'right'} of its centre.`);
     } else {
         lines.push('No face in view.');
     }
     const camera = tracker.camera;
     if (camera?.known) lines.push(`${camera.label}: field of view ${camera.known.hfov}°, from its specification.`);
     else if (camera) lines.push(`${camera.label}: not a model we know; its field of view is ${settings.get('cameraFov')}°${settings.get('cameraFovSource') === 'measured' ? ', calibrated' : settings.get('cameraFovSource') === 'entered' ? ', as entered' : '. Calibrate it below for the right distances'}.`);
-    if (settings.get('ipdAuto')) {
+    if (settings.get('measureEyes')) {
         const progress = tracker.spacingProgress;
-        lines.push(progress < 1 ? `Measuring the distance between your eyes: look at the camera… ${Math.round(progress * 100)}%` : `Your eyes are ${settings.get('ipd')} mm apart, measured.`);
+        lines.push(progress < 1 ? `Measuring the distance between your eyes: look at the camera… ${Math.round(progress * 100)}%` : `Your eyes are ${settings.get('eyeSpacing')} mm apart, measured.`);
     }
     details.textContent = lines.join(' ');
 }
@@ -399,7 +407,7 @@ function showReadout() {
             return `pane   ${cm(pane.w)} × ${cm(pane.h).trim()} cm, centre x ${cm(pane.cx).trim()} y ${cm(pane.cy).trim()} cm${document.fullscreenElement ? ' (fullscreen)' : ''}`;
         })(),
         `source ${tracker.running ? (latest && performance.now() - latest.at < 1200 ? 'webcam' : 'webcam, no face') : mouseEye ? 'mouse' : 'resting'}`,
-        `render ${fps.toFixed(0)} fps   tracker ${tracker.detectionsPerSecond} fps`
+        `render ${fps.toFixed(0)} fps   tracker ${tracker.detectionsPerSecond} fps, ${tracker.delay.toFixed(0)} ms behind`
     ].join('\n');
 }
 

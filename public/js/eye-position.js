@@ -5,7 +5,8 @@
 export const EYE_CORNERS = { right: [33, 133], left: [362, 263] };
 
 /**
- * The viewer's eye point -- midway between their eyes -- in window coordinates.
+ * The viewer's eye point -- midway between their eyes, or the one eye `camera.viewFrom` names ('left',
+ * 'right') -- in window coordinates.
  *
  * `face`: the two eye centres in normalized image coordinates (0..1, as the landmarker gives them),
  * the image size in pixels, and optionally the face's 4x4 transformation matrix (column-major), used
@@ -27,8 +28,9 @@ export function eyePoint(face, camera) {
     const separation = Math.hypot(du, dv) / facing;
     const distance = f * camera.ipd / separation;
 
-    const u = (left.x + right.x) / 2 * width;
-    const v = (left.y + right.y) / 2 * height;
+    const seen = { left, right }[camera.viewFrom] ?? { x: (left.x + right.x) / 2, y: (left.y + right.y) / 2 };
+    const u = seen.x * width;
+    const v = seen.y * height;
     // The camera faces the viewer: its image's right is the viewer's left (unless mirrored), and image
     // rows run downwards.
     const xCam = (camera.mirrored ? 1 : -1) * (u - width / 2) / f * distance;
@@ -96,6 +98,57 @@ export class OneEuroFilter {
         this.x += OneEuroFilter.alpha(cutoff, dt) * (x - this.x);
         return this.x;
     }
+}
+
+/**
+ * One coordinate of the viewer's eye, from measurements that arrive late and a little noisy, given for
+ * any moment asked about. By the time a webcam frame has been taken, delivered and searched for a face,
+ * and the picture drawn from it reaches the screen, the head has moved on by a tenth of a second or so,
+ * and a view that trails the head looks like a picture sliding about, not a window. So this keeps the
+ * speed as well as the position, and carries the movement forward to when the picture will be seen.
+ *
+ * The position is smoothed by a One Euro filter. Speeds around `noiseSpeed` (m/s) and below are mostly
+ * measurement noise and aren't carried forward, so the view is steady when the viewer is.
+ */
+export class MotionFilter {
+    constructor({ minCutoff, beta, speedCutoff, noiseSpeed }) {
+        this.settled = { minCutoff, beta };
+        this.noiseSpeed = noiseSpeed;
+        this.position = new OneEuroFilter(minCutoff, beta, speedCutoff);
+    }
+
+    reset() {
+        this.position.reset();
+    }
+
+    /** x, measured at time t (seconds). `smoothing`: 1 as designed; more is steadier but lags more. */
+    add(x, t, smoothing = 1) {
+        // Two readings at practically the same moment would look like an enormous speed.
+        if (this.position.t !== null && t - this.position.t < 0.004) return;
+        this.position.minCutoff = this.settled.minCutoff / smoothing;
+        this.position.beta = this.settled.beta / smoothing;
+        this.position.filter(x, t);
+    }
+
+    /** Where it will be at time t, no more than MAX_LOOK_AHEAD past the last measurement. */
+    at(t) {
+        const { x, dx, t: last } = this.position;
+        const speed = dx * dx / (dx * dx + this.noiseSpeed * this.noiseSpeed);
+        return x + dx * speed * Math.min(MAX_LOOK_AHEAD, Math.max(0, t - last));
+    }
+}
+
+/** Seconds. Further than this and a guess at where the head is going does more harm than good. */
+export const MAX_LOOK_AHEAD = 0.15;
+
+/** The filters for the eye's three coordinates. Distance is measured the least steadily. */
+export function eyeFilters() {
+    const across = { minCutoff: 1.2, beta: 50, speedCutoff: 3, noiseSpeed: 0.04 };
+    return {
+        x: new MotionFilter(across),
+        y: new MotionFilter(across),
+        z: new MotionFilter({ minCutoff: 1, beta: 10, speedCutoff: 1, noiseSpeed: 0.15 })
+    };
 }
 
 /** Face landmarker indices: each iris's centre and four points on its rim (right, top, left, bottom). */

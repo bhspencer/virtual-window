@@ -20,7 +20,10 @@ every asset is served from the app itself.
   - **Distance:** worked out from how far apart the eyes appear, given the webcam's field of view and
     the viewer's interpupillary distance. It's corrected for a turned head, using the face's
     orientation.
-  - **Smoothing:** a One Euro filter, steady when you're still, quick when you move.
+  - **Keeping up:** a webcam frame is always a little old by the time the picture drawn from it is
+    seen, and a view that trails the head looks like a sliding picture, not a window. The eye's
+    movement is smoothed (a One Euro filter) and carried forward to when the picture will be seen.
+  - **In a worker** (`face-worker.js`), so that searching for the face doesn't hold up the drawing.
   - **Losing the face:** the view glides back to a resting viewpoint.
 - **The scene** (`public/js/scene/`), all generated in code, with no image or model files:
   - terrain from the garden to distant mountains, with patchwork fields and hedgerows in the middle
@@ -70,9 +73,9 @@ The illusion depends on the numbers matching the real world. In the settings:
    Razer Kiyo, Insta360 Link). For others, sit facing the webcam at a measured distance, enter it,
    and press **Calibrate**. Distance from one camera depends on its field of view; that's the one
    number to get right.
-4. **The distance between your eyes:** measured automatically in the first few seconds of tracking,
-   using your irises as a ruler. The human iris is about 11.7 mm across in nearly every adult, so the
-   ratio of eye spacing to iris width gives the spacing without a tape measure.
+4. **The distance between your eyes:** 63 mm, the adult average, unless you enter your own (an
+   optician's prescription has it). It can also be guessed from the size of your irises, but the guess
+   can be well out, so that's off by default.
 5. **Mirrored:** if moving left moves the view the wrong way, tick *Picture arrives mirrored*.
 6. **Follow my distance:** on, the view changes as you move nearer or further, as a real window's
    does; off, it follows you only side to side and up and down, from the *viewing distance*.
@@ -82,6 +85,18 @@ The illusion depends on the numbers matching the real world. In the settings:
 While tracking, the settings panel says how far from the screen you are, which webcam it found, and
 how the eye measurement is going. **Show tracking readout** keeps the eye position on screen, which
 is handy while calibrating: walk to a measured spot and check it agrees.
+
+## If it doesn't look like a window
+
+1. Choose **Test room** under *The view*, reload, and go fullscreen. It's a box behind the screen with
+   everything close, so mistakes show at once. When all is well it looks solid and still.
+2. Set *Draw the view for* one eye and close the other. With both open, up close, your eyes can tell
+   the screen is flat, however good the tracking. If it works with one eye, the tracking is fine.
+3. If the box **trails** your head, raise *Look ahead*; if it **overshoots** when you stop, lower it. If
+   it **trembles** while you're still, raise *Smoothing*.
+4. If it **shears or stretches** as you move, check the screen's size and where the webcam is, then the
+   distance in the readout against a tape measure, and **Calibrate** if they differ.
+5. Turn off anything that makes the webcam follow you, such as Center Stage or auto framing.
 
 Face tracking runs on the CPU by default. On the GPU it competes with the scene for the graphics
 card, and on a modest one the browser can drop the scene. If that happens, the window says so and
@@ -105,11 +120,12 @@ server.js                     HTTPS static server (port 8460)
 public/index.html, style.css  the page and the settings panel
 public/js/main.js             renderer, the eye's source, the loop, the panel
 public/js/window-projection.js  the off-axis projection
-public/js/eye-position.js     face landmarks -> eye position; calibration; One Euro filter
-public/js/head-tracker.js     webcam and face landmarker
+public/js/eye-position.js     face landmarks -> eye position; calibration; smoothing and look-ahead
+public/js/head-tracker.js     webcam, and where the eye will be when the picture is seen
+public/js/face-worker.js      the face landmarker, in a worker
 public/js/sun.js              the sun's position for a time and place
 public/js/settings.js         the settings and their defaults
-public/js/scene/              terrain, grass, trees, props, clouds, atmosphere, window frame
+public/js/scene/              terrain, grass, trees, props, clouds, atmosphere, window frame, test room
 public/vendor/, public/models/  three.js, MediaPipe and the face model (scripts/vendor.sh)
 test/                         node --test
 ```

@@ -93,3 +93,53 @@ test('known webcams by the name the browser reports, and their horizontal field 
     close(hfovFromDiagonal(78, 16 / 9), 70.42, 0.05, 'C920 at 16:9: its quoted 70.42 degrees');
     assert.ok(hfovFromDiagonal(78, 4 / 3) < hfovFromDiagonal(78, 16 / 9), '4:3 is cropped from the sides');
 });
+
+import { eyeFilters } from '../public/js/eye-position.js';
+
+test('the view keeps up with a moving head: measured late, but drawn for where the head now is', () => {
+    // A 10 cm sway, one way and back in two seconds; 30 frames a second, each found 60 ms after it was
+    // taken; drawn 60 times a second and seen 16 ms later.
+    const path = (t) => 0.1 * Math.sin(Math.PI * t);
+    for (const [axis, allowed] of [['x', 0.010], ['z', 0.022]]) {
+        const filter = eyeFilters()[axis];
+        let taken = 0, sum = 0, n = 0;
+        for (let now = 0; now < 10; now += 1 / 60) {
+            for (; taken / 30 + 0.06 <= now; taken++) filter.add(path(taken / 30), taken / 30);
+            if (now < 2) continue;
+            sum += (filter.at(now + 0.016) - path(now + 0.016)) ** 2;
+            n++;
+        }
+        const rms = Math.sqrt(sum / n);
+        assert.ok(rms < allowed, `${axis}: ${(rms * 1000).toFixed(1)} mm out, on average`);
+    }
+});
+
+test('the view is still when the viewer is, noisy as the measurements are', () => {
+    for (const [axis, noise, allowed] of [['x', 0.0004, 0.0004], ['z', 0.003, 0.002]]) {
+        const filter = eyeFilters()[axis];
+        let sum = 0, n = 0;
+        for (let i = 0; i < 300; i++) {
+            // Noise without a random number generator: two waves that never line up with the frames.
+            filter.add(0.5 + noise * (Math.sin(i * 2.399) + Math.sin(i * 1.117)), i / 30);
+            if (i < 60) continue;
+            sum += (filter.at(i / 30 + 0.076) - 0.5) ** 2;
+            n++;
+        }
+        assert.ok(Math.sqrt(sum / n) < allowed, `${axis}: ${(Math.sqrt(sum / n) * 1000).toFixed(2)} mm`);
+    }
+});
+
+test('it looks only so far ahead, and a repeated frame time is ignored', () => {
+    const filter = eyeFilters().x;
+    for (let i = 0; i <= 60; i++) filter.add(i / 30 * 0.3, i / 30);
+    const before = filter.at(2.05);
+    filter.add(0.61, 2.0005);
+    assert.equal(filter.at(2.05), before, 'the second reading of the same moment');
+    assert.equal(filter.at(2.15), filter.at(9), 'no further than the limit');
+});
+
+test('the view can be drawn for one eye: half the eye spacing to that side', () => {
+    const face = seen(0, 0, 0.6);
+    close(eyePoint(face, { ...camera, viewFrom: 'right' }).x, IPD / 2, 1e-9, 'the right eye');
+    close(eyePoint(face, { ...camera, viewFrom: 'left' }).x, -IPD / 2, 1e-9, 'the left eye');
+});

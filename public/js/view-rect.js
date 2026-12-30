@@ -27,7 +27,8 @@ export function pictureRect(display, page) {
 
 /**
  * The page's drawing area on the display, as well as the browser lets us know it. In fullscreen it's
- * the whole display. Otherwise it's estimated from the browser window's position and its frame: the
+ * the whole display's width, whatever the page's zoom, and its height but for any strip kept clear at the
+ * top (as beside a laptop's camera notch). Otherwise it's estimated from the browser window's position and its frame: the
  * tabs and address bar are taken to be above the page, and any border split evenly. (Some systems,
  * Wayland among them, don't say where the window is, so it's taken as at the top left.)
  */
@@ -36,7 +37,8 @@ export function pageOnDisplay(win = window) {
     const width = win.innerWidth;
     const height = win.innerHeight;
     if (win.document?.fullscreenElement || (width >= s.width - 1 && height >= s.height - 1)) {
-        return { left: (s.width - width) / 2, top: (s.height - height) / 2, width, height };
+        const shown = Math.min(s.height, height * s.width / width);
+        return { left: 0, top: s.height - shown, width: s.width, height: shown };
     }
     const border = Math.max(0, (win.outerWidth - width) / 2);
     const left = win.screenX - (s.left ?? 0) + border;

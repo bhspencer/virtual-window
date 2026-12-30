@@ -24,3 +24,13 @@ test('the page is found under the browser window\'s top bar', () => {
     const win = { screen: { width: 1500, height: 1000 }, innerWidth: 1500, innerHeight: 880, outerWidth: 1500, outerHeight: 960, screenX: 0, screenY: 40, document: {} };
     assert.deepEqual(pageOnDisplay(win), { left: 0, top: 120, width: 1500, height: 880 });
 });
+
+test('fullscreen with the page zoomed: still the whole display', () => {
+    const win = { screen: { width: 1500, height: 1000 }, innerWidth: 1200, innerHeight: 800, document: { fullscreenElement: {} } };
+    assert.deepEqual(pageOnDisplay(win), { left: 0, top: 0, width: 1500, height: 1000 });
+});
+
+test('fullscreen below a camera notch: the picture is at the bottom of the display', () => {
+    const win = { screen: { width: 1500, height: 1000 }, innerWidth: 1500, innerHeight: 960, document: { fullscreenElement: {} } };
+    assert.deepEqual(pageOnDisplay(win), { left: 0, top: 40, width: 1500, height: 960 });
+});

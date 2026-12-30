@@ -13,14 +13,15 @@ export const SETTINGS = [
     { key: 'cameraFovSource', kind: 'hidden', value: 'default' },
     { key: 'cameraPitch', group: 'Webcam', label: 'Tilted down by', unit: '°', min: -45, max: 45, step: 0.5, value: 0 },
     { key: 'cameraMirrored', group: 'Webcam', label: 'Picture arrives mirrored', kind: 'checkbox', value: false, help: 'Tick if moving left moves the view the wrong way.' },
-    { key: 'ipdAuto', group: 'Webcam', label: 'Measure the distance between my eyes', kind: 'checkbox', value: true, help: 'From the size of your irises, in the first few seconds of tracking.' },
-    { key: 'ipd', group: 'Webcam', label: 'Distance between your eyes', unit: 'mm', min: 50, max: 80, step: 0.5, value: 63, help: 'Between the middles of your eyes; adults are mostly 58–70 mm.' },
-    { key: 'steadiness', group: 'Tracking', label: 'Steadiness', min: 0.05, max: 3, step: 0.05, value: 0.6, help: 'Lower is steadier when you\'re still, but slower to follow.' },
-    { key: 'responsiveness', group: 'Tracking', label: 'Responsiveness', min: 0, max: 10, step: 0.1, value: 2.5, help: 'Higher keeps up with quick movement.' },
+    { key: 'measureEyes', group: 'Webcam', label: 'Measure the distance between my eyes', kind: 'checkbox', value: false, help: 'A guess from the size of your irises, in the first few seconds of tracking. An optician\'s figure, or the average already below, is usually better.' },
+    { key: 'eyeSpacing', group: 'Webcam', label: 'Distance between your eyes', unit: 'mm', min: 50, max: 80, step: 0.5, value: 63, help: 'Between the middles of your eyes; adults are mostly 58–70 mm.' },
+    { key: 'lookAhead', group: 'Tracking', label: 'Look ahead', unit: 'ms', min: 0, max: 150, step: 5, value: 45, help: 'Makes up for the webcam\'s and screen\'s own delay. Raise it if the view trails your head; lower it if the view overshoots when you stop.' },
+    { key: 'smoothing', group: 'Tracking', label: 'Smoothing', min: 0.25, max: 4, step: 0.25, value: 1, help: 'Raise it if the view trembles while you\'re still.' },
+    { key: 'viewFrom', group: 'Tracking', label: 'Draw the view for', kind: 'select', options: [['both', 'Between my eyes'], ['left', 'My left eye'], ['right', 'My right eye']], value: 'both', help: 'To see the illusion at its best, choose one eye and close the other: with both open, up close, they can tell the screen is flat.' },
     { key: 'trackerDelegate', group: 'Tracking', label: 'Face tracking runs on', kind: 'select', options: [['CPU', 'The processor (recommended)'], ['GPU', 'The graphics card']], value: 'CPU', help: 'On the graphics card it competes with the scene; applies when tracking next starts.' },
     { key: 'followDistance', group: 'Tracking', label: 'Follow my distance', kind: 'checkbox', value: true, help: 'Off: the view follows you side to side and up and down only, as if you were always at the distance below.' },
     { key: 'restingDistance', group: 'Tracking', label: 'Viewing distance', unit: 'cm', min: 30, max: 500, step: 1, value: 40, help: 'Where the view is from with nobody there (straight out from the screen), and always, when not following your distance.' },
-    { key: 'scene', group: 'Place', label: 'The view', kind: 'select', options: [['countryside', 'Countryside'], ['sequoias', 'Giant sequoia grove']], value: 'countryside', help: 'Applies on reload. The grove faces a fixed way, so the afternoon sun lights the trunks from the left.', reload: true },
+    { key: 'scene', group: 'Place', label: 'The view', kind: 'select', options: [['countryside', 'Countryside'], ['sequoias', 'Giant sequoia grove'], ['room', 'Test room, for checking the illusion']], value: 'countryside', help: 'Applies on reload. The grove faces a fixed way, so the afternoon sun lights the trunks from the left.', reload: true },
     { key: 'windowHeight', group: 'Place', label: 'Window above the ground outside', unit: 'm', min: 0.3, max: 30, step: 0.1, value: 1.5 },
     { key: 'facing', group: 'Place', label: 'Window faces (compass)', unit: '°', min: 0, max: 359, step: 1, value: 0, help: '0 north, 90 east, 180 south, 270 west. North (in the northern hemisphere) has the sun behind you, lighting the view; south looks into it.' },
     { key: 'latitude', group: 'Place', label: 'Latitude', unit: '°', min: -90, max: 90, step: 0.01, value: 38.96 },
@@ -87,7 +88,7 @@ export class Settings {
     camera() {
         const v = this.values;
         return {
-            hfovDeg: v.cameraFov, ipd: v.ipd / 1000, pitchDeg: v.cameraPitch, mirrored: v.cameraMirrored,
+            hfovDeg: v.cameraFov, ipd: v.eyeSpacing / 1000, viewFrom: v.viewFrom, pitchDeg: v.cameraPitch, mirrored: v.cameraMirrored,
             position: { x: v.cameraX / 100, y: v.cameraY / 100, z: v.cameraZ / 100 }
         };
     }
