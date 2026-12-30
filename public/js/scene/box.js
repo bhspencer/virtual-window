@@ -1,6 +1,7 @@
-// An open-fronted wooden box, as if fixed to the back of the screen: its outside is the size of the
-// picture and it's 22 cm deep, with a few things in it. It goes back square to the screen and tilts with
-// it, so unlike the views outdoors it looks right whatever the screen's lean, and whatever that's set to.
+// An open-fronted wooden box behind the screen: its opening is the size of the picture and its floor is
+// 22 cm deep, with a few things on it. It stands upright and level however the screen leans, only its
+// opening slanting with the screen, so the floor's edges carry on the lines of a laptop's base. (Square to
+// a leaning screen instead, they'd bend away from the base's at the corners.)
 import * as THREE from 'three';
 import { canvasTexture, plankTexture } from './textures.js';
 
@@ -24,6 +25,25 @@ function cornerShade(open) {
             g.fillRect(0, 0, s, s);
         }
     }, { srgb: false });
+}
+
+/**
+ * The inside of the box in the scene's directions, for an opening w by h (m) that leans back by `lean`
+ * (radians): the height of the floor and top, and how far forward each starts and the back is (z).
+ */
+export function boxShape(w, h, lean) {
+    const y = h / 2 * Math.cos(lean), z = h / 2 * Math.sin(lean);
+    return { right: w / 2, floor: -y, top: y, floorFront: z, topFront: -z, back: z - DEPTH };
+}
+
+/** A flat wall from its corners, each [x, y, z, u, v], anticlockwise from the inside. */
+function wall(...corners) {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(corners.flatMap((c) => c.slice(0, 3)), 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(corners.flatMap((c) => c.slice(3)), 2));
+    geometry.setIndex([0, 1, 2, 0, 2, 3]);
+    geometry.computeVertexNormals();
+    return geometry;
 }
 
 export function createBox() {
@@ -65,40 +85,43 @@ export function createBox() {
         setPane(w, h, lean) {
             group.traverse((o) => o.geometry?.dispose());
             group.clear();
-            // Square to the screen, whose own directions the scene is turned from by the lean.
-            group.rotation.x = -lean;
-            const add = (geometry, material, x, y, z, rx = 0, ry = 0) => {
+            const add = (geometry, material, x = 0, y = 0, z = 0, ry = 0, parent = group) => {
                 const mesh = new THREE.Mesh(geometry, material);
                 mesh.position.set(x, y, z);
-                mesh.rotation.set(rx, ry, 0);
+                mesh.rotation.y = ry;
                 mesh.castShadow = mesh.receiveShadow = true;
-                group.add(mesh);
+                parent.add(mesh);
             };
-            const right = w / 2 - WOOD, top = h / 2 - WOOD, quarter = Math.PI / 2;
-            const plane = (a, b) => new THREE.PlaneGeometry(a, b);
-            add(plane(2 * right, 2 * top), materials.back, 0, 0, -DEPTH);
-            add(plane(2 * right, DEPTH), materials.floor, 0, -top, -DEPTH / 2, -quarter);
-            add(plane(2 * right, DEPTH), materials.top, 0, top, -DEPTH / 2, quarter);
-            add(plane(DEPTH, 2 * top), materials.left, -right, 0, -DEPTH / 2, 0, quarter);
-            add(plane(DEPTH, 2 * top), materials.right, right, 0, -DEPTH / 2, 0, -quarter);
+            const { right: r, floor, top, floorFront, topFront, back } = boxShape(w - 2 * WOOD, h - 2 * WOOD, lean);
+            add(wall([-r, floor, back, 0, 0], [r, floor, back, 1, 0], [r, top, back, 1, 1], [-r, top, back, 0, 1]), materials.back);
+            add(wall([-r, floor, floorFront, 0, 0], [r, floor, floorFront, 1, 0], [r, floor, back, 1, 1], [-r, floor, back, 0, 1]), materials.floor);
+            // The top and the tops of the sides start further back when the screen leans, so show less of the wood.
+            const cut = (floorFront - topFront) / (floorFront - back);
+            add(wall([-r, top, back, 0, 0], [r, top, back, 1, 0], [r, top, topFront, 1, 1 - cut], [-r, top, topFront, 0, 1 - cut]), materials.top);
+            add(wall([-r, floor, floorFront, 0, 0], [-r, floor, back, 1, 0], [-r, top, back, 1, 1], [-r, top, topFront, cut, 1]), materials.left);
+            add(wall([r, floor, back, 0, 0], [r, floor, floorFront, 1, 0], [r, top, topFront, 1 - cut, 1], [r, top, back, 0, 1]), materials.right);
             // The top board's thickness, never seen, but without it light leaks in along the back.
-            add(new THREE.BoxGeometry(w, WOOD, DEPTH + 0.03), materials.lid, 0, top + WOOD / 2 + 0.0002, -DEPTH / 2 - 0.0155);
-            // The ends of the boards, at the screen.
+            const lid = topFront - back + 0.03;
+            add(new THREE.BoxGeometry(w, WOOD, lid), materials.lid, 0, top + WOOD / 2 + 0.0002, topFront - 0.0005 - lid / 2);
+            // The ends of the boards, in the plane of the screen.
+            const rim = new THREE.Group();
+            rim.rotation.x = -lean;
+            group.add(rim);
             for (const side of [-1, 1]) {
-                add(plane(w, WOOD), materials.rim, 0, side * (h - WOOD) / 2, 0);
-                add(plane(WOOD, 2 * top), materials.rim, side * (w - WOOD) / 2, 0, 0);
+                add(new THREE.PlaneGeometry(w, WOOD), materials.rim, 0, side * (h - WOOD) / 2, 0, 0, rim);
+                add(new THREE.PlaneGeometry(WOOD, h - 2 * WOOD), materials.rim, side * (w - WOOD) / 2, 0, 0, 0, rim);
             }
 
             // Things standing on the floor, from near the front to near the back. Sizes suit a 34 by 22 cm box.
             const k = Math.min(w / 0.34, h / 0.22), stand = (geometry, material, x, height, z, turn = 0) =>
-                add(geometry, material, x * w, -top + height * k / 2, z, 0, turn);
+                add(geometry, material, x * w, floor + height * k / 2, floorFront + z, turn);
             stand(new THREE.BoxGeometry(0.05 * k, 0.05 * k, 0.05 * k), red, -0.29, 0.05, -0.065, 0.5);
             stand(new THREE.SphereGeometry(0.024 * k, 48, 32), white, 0.12, 0.048, -0.05);
             stand(new THREE.CylinderGeometry(0.02 * k, 0.02 * k, 0.11 * k, 48), blue, 0.31, 0.11, -0.12);
             stand(new THREE.BoxGeometry(0.06 * k, 0.09 * k, 0.04 * k), yellow, -0.08, 0.09, -0.165, -0.3);
             stand(new THREE.ConeGeometry(0.026 * k, 0.07 * k, 48), green, 0.14, 0.07, -0.17);
 
-            lamp.position.set(-0.12, h / 2 + 0.06, 0.55);
+            lamp.position.set(-0.12, top + 0.065, 0.55);
             lamp.target.position.set(0, -0.02, -DEPTH / 2);
             group.add(lamp, lamp.target, roomLight);
         }

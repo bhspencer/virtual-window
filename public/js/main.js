@@ -304,12 +304,28 @@ async function toggleFullscreen() {
     else await document.documentElement.requestFullscreen();
 }
 $('fullscreen').addEventListener('click', () => toggleFullscreen());
+/** Shows the lean for a moment, as the arrow keys change it. */
+let leanTimer = null;
+function showLean() {
+    $('lean').textContent = `Screen leans back ${settings.get('screenLean')}°`;
+    $('lean').hidden = false;
+    clearTimeout(leanTimer);
+    leanTimer = setTimeout(() => { $('lean').hidden = true; }, 1500);
+}
+
 window.addEventListener('keydown', (e) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
     if (e.key === 's' || e.key === 'S') openPanel($('panel').hidden);
     if (e.key === 'f' || e.key === 'F') toggleFullscreen();
     if (e.key === 'r' || e.key === 'R') record();
     if (e.key === 'Escape') openPanel(false);
+    // For matching the box to the lines of the laptop's base while looking at it.
+    if (outside.setPane && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        e.preventDefault();
+        const lean = settings.get('screenLean') + (e.key === 'ArrowUp' ? 1 : -1);
+        settings.set('screenLean', Math.min(60, Math.max(0, lean)));
+        showLean();
+    }
 });
 
 // Hides the cursor and the gear while nobody is using the mouse: it's a window, not a web page.

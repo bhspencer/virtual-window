@@ -5,7 +5,7 @@
 export const SETTINGS = [
     { key: 'screenWidth', group: 'Screen', label: 'Visible width', unit: 'cm', min: 10, max: 400, step: 0.1, value: 30, help: 'The whole display\'s lit area, not the bezel. When the browser isn\'t fullscreen, the window is just the part the page fills; fullscreen (F) is the most exact.' },
     { key: 'screenHeight', group: 'Screen', label: 'Visible height', unit: 'cm', min: 10, max: 300, step: 0.1, value: 20 },
-    { key: 'screenLean', group: 'Screen', label: 'Leans back from upright by', unit: '°', min: 0, max: 60, step: 0.5, value: 0, help: 'Makes no difference to the box. A laptop\'s lid usually leans back 10–25°; a wall-mounted screen, 0. To set it by eye, choose the test room: when it\'s right, the edges of the box\'s floor carry straight on from the sides of the laptop\'s base.' },
+    { key: 'screenLean', group: 'Screen', label: 'Leans back from upright by', unit: '°', min: 0, max: 60, step: 0.5, value: 0, help: 'A laptop\'s lid usually leans back 10–25°; a wall-mounted screen, 0. To set it by eye, choose the box or the test room and press the up and down arrow keys: when it\'s right, the edges of the box\'s floor carry straight on from the sides of the laptop\'s base.' },
     { key: 'cameraX', group: 'Webcam', label: 'Across from the screen\'s centre', unit: 'cm', min: -200, max: 200, step: 0.5, value: 0, help: 'Where the lens is, to the right (+) or left (−) of the middle of the screen.' },
     { key: 'cameraY', group: 'Webcam', label: 'Above the screen\'s centre', unit: 'cm', min: -200, max: 200, step: 0.5, value: 10, help: 'Usually half the screen height plus the bezel.' },
     { key: 'cameraZ', group: 'Webcam', label: 'In front of the screen', unit: 'cm', min: -20, max: 50, step: 0.5, value: 0 },

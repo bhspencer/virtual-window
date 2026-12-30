@@ -76,3 +76,19 @@ test('the test room\'s floor carries on the lines of a laptop\'s base, wherever 
         assert.ok(Math.abs(from(corner).normalize().dot(base.cross(edge).normalize())) < 1e-9, `leaning ${degrees}`);
     }
 });
+
+test('the box\'s opening is the picture\'s edges, and its floor is level, however the screen leans', async () => {
+    const THREE = await import('three');
+    const { boxShape } = await import('../public/js/scene/box.js');
+    for (const degrees of [0, 12, 25]) {
+        const lean = degrees * Math.PI / 180, w = 0.346, h = 0.223;
+        const camera = new THREE.PerspectiveCamera();
+        applyWindowProjection(camera, { x: 0.1, y: -0.01, z: 0.6 }, w, h, 100, lean);
+        const s = boxShape(w, h, lean);
+        for (const [y, z, edge] of [[s.floor, s.floorFront, -1], [s.top, s.topFront, 1]]) {
+            const p = new THREE.Vector3(s.right, y, z).project(camera);
+            assert.ok(Math.abs(p.x - 1) < 1e-9 && Math.abs(p.y - edge) < 1e-9, `leaning ${degrees}: ${p.x}, ${p.y}`);
+        }
+        assert.ok(Math.abs(s.floorFront - s.back - 0.22) < 1e-9);
+    }
+});

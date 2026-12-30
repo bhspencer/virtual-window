@@ -154,6 +154,18 @@ p { margin: 6px 0; }
     color: #e8f0ff;
 }
 
+#lean {
+    position: fixed;
+    top: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 8px 16px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.6);
+    color: #fff;
+    font-size: 18px;
+}
+
 #notice {
     position: fixed;
     top: 16px;
