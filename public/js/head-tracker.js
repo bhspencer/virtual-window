@@ -6,9 +6,10 @@ import { EYE_CORNERS, eyePoint, eyeFilters, eyeSpacingInIrises, IRIS_DIAMETER, m
 const SPACING_SAMPLES = 90;
 
 export class HeadTracker {
-    /** settings: the Settings, for the webcam's calibration and the smoothing. */
-    constructor(settings) {
+    /** settings: the Settings, for the webcam's calibration and the smoothing. recorder: notes each frame, if recording. */
+    constructor(settings, recorder) {
         this.settings = settings;
+        this.recorder = recorder;
         this.video = document.createElement('video');
         this.video.playsInline = true;
         this.video.muted = true;
@@ -109,6 +110,7 @@ export class HeadTracker {
         const each = async (now, metadata) => {
             if (!current()) return;
             next();
+            if (busy) this.recorder?.skipped();
             if (busy || this.video.readyState < 2) return;
             busy = true;
             try {
@@ -117,8 +119,11 @@ export class HeadTracker {
                 const taken = captureTime > now - 500 && captureTime <= now ? captureTime : now;
                 const { videoWidth: width, videoHeight: height } = this.video;
                 const frame = await createImageBitmap(this.video);
+                const sent = performance.now();
                 const { landmarks, matrix } = await this.ask({ type: 'detect', frame, at: now }, [frame]);
-                if (current()) this.found(landmarks, matrix, width, height, taken);
+                if (!current()) return;
+                const raw = this.found(landmarks, matrix, width, height, taken);
+                this.recorder?.webcam({ now, metadata, taken, sent, landmarks, matrix, raw });
             } catch (e) {
                 console.error(e);
             } finally {
@@ -128,7 +133,7 @@ export class HeadTracker {
         next();
     }
 
-    /** Takes in the face found in a frame taken at `taken` (ms). */
+    /** Takes in the face found in a frame taken at `taken` (ms). Returns the eye measured, if there was one. */
     found(landmarks, matrix, width, height, taken) {
         const now = performance.now();
         this.countDetection(now);
@@ -142,6 +147,7 @@ export class HeadTracker {
         const smoothing = this.settings.get('smoothing');
         for (const axis of ['x', 'y', 'z']) this.filters[axis].add(raw[axis], taken / 1000, smoothing);
         this.latest = { raw, face, taken, at: now };
+        return raw;
     }
 
     /**

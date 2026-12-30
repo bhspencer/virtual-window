@@ -5,6 +5,7 @@ import { Settings, SETTINGS } from './settings.js';
 import { applyWindowProjection } from './window-projection.js';
 import { pictureRect, pageOnDisplay } from './view-rect.js';
 import { HeadTracker } from './head-tracker.js';
+import { Recorder, save } from './recorder.js';
 import { calibrateHfov } from './eye-position.js';
 import { solarPosition, sunDirection } from './sun.js';
 import { Atmosphere } from './scene/atmosphere.js';
@@ -96,7 +97,8 @@ window.addEventListener('unhandledrejection', (e) => notice(`Something went wron
 
 // --- Where the eye is -----------------------------------------------------------------------------
 
-const tracker = new HeadTracker(settings);
+const recorder = new Recorder();
+const tracker = new HeadTracker(settings, recorder);
 const resting = () => ({ x: 0, y: 0, z: settings.get('restingDistance') / 100 });
 let eye = resting();
 let mouseEye = null;
@@ -178,7 +180,7 @@ function keepUp() {
 const clock = new THREE.Timer();
 let frames = 0, fps = 0, fpsSince = performance.now();
 
-function frame() {
+function frame(frameTime) {
     requestAnimationFrame(frame);
     const now = performance.now();
     clock.update(now);
@@ -195,6 +197,7 @@ function frame() {
     outside.update(t);
     atmosphere.update(dt);
     renderer.render(scene, camera);
+    recorder.drawn(frameTime, now, eye, wasTracked);
 
     frames++;
     if (now - fpsSince > 1000) {
@@ -318,6 +321,7 @@ window.addEventListener('keydown', (e) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
     if (e.key === 's' || e.key === 'S') openPanel($('panel').hidden);
     if (e.key === 'f' || e.key === 'F') toggleFullscreen();
+    if (e.key === 'r' || e.key === 'R') record();
     if (e.key === 'Escape') openPanel(false);
 });
 
@@ -393,6 +397,25 @@ $('calibrate').addEventListener('click', () => {
     buildForm();
     $('calibration-result').textContent = `Field of view set to ${settings.get('cameraFov')}°.`;
 });
+
+/** Records what's measured and drawn while the viewer follows some prompts, and saves it as a file. */
+async function record() {
+    if (recorder.recording) return;
+    if (!tracker.running) {
+        notice('Start tracking first, then record.');
+        return;
+    }
+    openPanel(false);
+    const { width, height, label } = tracker.camera;
+    const log = await recorder.record({
+        date: new Date().toISOString(), browser: navigator.userAgent, webcamUsed: { label, width, height },
+        screen: { width: window.screen.width, height: window.screen.height, ratio: window.devicePixelRatio },
+        drawnSize: [renderer.domElement.width, renderer.domElement.height], pane: picture(), settings: settings.values
+    }, (text) => notice(text, { lasting: true }));
+    save(log);
+    notice('Recorded: virtual-window-log.json is in your downloads folder.');
+}
+$('record').addEventListener('click', record);
 
 // The screen shouldn't sleep while it's being a window.
 async function keepAwake() {

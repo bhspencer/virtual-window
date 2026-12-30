@@ -102,6 +102,10 @@ is handy while calibrating: walk to a measured spot and check it agrees.
    distance in the readout against a tape measure, and **Calibrate** if they differ.
 6. Turn off anything that makes the webcam follow you, such as Center Stage or auto framing.
 
+If none of that settles it, press **R** while tracking and follow the prompts for half a minute. It saves
+`virtual-window-log.json` to the downloads folder: the numbers measured in every webcam frame and drawn in
+every picture. There are no pictures in it, and it leaves out your latitude and longitude.
+
 Face tracking runs on the CPU by default. On the GPU it competes with the scene for the graphics
 card, and on a modest one the browser can drop the scene. If that happens, the window says so and
 recovers.
@@ -127,6 +131,7 @@ public/js/window-projection.js  the off-axis projection
 public/js/eye-position.js     face landmarks -> eye position; calibration; smoothing and look-ahead
 public/js/head-tracker.js     webcam, and where the eye will be when the picture is seen
 public/js/face-worker.js      the face landmarker, in a worker
+public/js/recorder.js         records a session's measurements to a file
 public/js/sun.js              the sun's position for a time and place
 public/js/settings.js         the settings and their defaults
 public/js/scene/              terrain, grass, trees, props, clouds, atmosphere, window frame, test room
