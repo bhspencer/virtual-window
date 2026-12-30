@@ -53,10 +53,7 @@ export class HeadTracker {
 
     async start() {
         if (this.running) return;
-        const stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60, min: 24 } },
-            audio: false
-        });
+        const stream = await this.openCamera();
         this.video.srcObject = stream;
         await this.video.play();
         this.identifyCamera(stream.getVideoTracks()[0]);
@@ -70,6 +67,28 @@ export class HeadTracker {
         }
         this.running = true;
         this.watch(stream);
+    }
+
+    /** The chosen webcam's pictures; or, if none is chosen or it's unplugged, whichever the browser offers. */
+    async openCamera() {
+        const wanted = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } };
+        const open = (which) => navigator.mediaDevices.getUserMedia({ video: { ...which, ...wanted }, audio: false });
+        const id = this.settings.get('cameraId');
+        if (id) {
+            try {
+                return await open({ deviceId: { exact: id } });
+            } catch (e) {
+                if (e.name !== 'OverconstrainedError' && e.name !== 'NotFoundError') throw e;
+                console.warn('The chosen webcam isn\'t there; using another', e);
+            }
+        }
+        return open({ facingMode: 'user' });
+    }
+
+    /** The webcams there are, by name. The browser names them only once it's been allowed to use one. */
+    async cameras() {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        return devices.filter((d) => d.kind === 'videoinput' && d.deviceId).map((d, i) => ({ id: d.deviceId, label: d.label || `Webcam ${i + 1}` }));
     }
 
     stop() {
@@ -141,7 +160,7 @@ export class HeadTracker {
     identifyCamera(track) {
         const { width, height } = track?.getSettings() ?? {};
         const known = knownWebcam(track?.label);
-        this.camera = { label: track?.label || 'Webcam', width, height, known: null };
+        this.camera = { id: track?.getSettings().deviceId, label: track?.label || 'Webcam', width, height, known: null };
         if (!known || !width || !height) return;
         const hfov = Math.round(hfovFromDiagonal(known.diagonalDeg, width / height) * 10) / 10;
         this.camera.known = { ...known, hfov };

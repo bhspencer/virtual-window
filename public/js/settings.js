@@ -11,6 +11,7 @@ export const SETTINGS = [
     { key: 'cameraZ', group: 'Webcam', label: 'In front of the screen', unit: 'cm', min: -20, max: 50, step: 0.5, value: 0 },
     { key: 'cameraFov', group: 'Webcam', label: 'Horizontal field of view', unit: '°', min: 30, max: 120, step: 0.1, value: 65, help: 'Set from the webcam\'s specification when it\'s a model we know; otherwise calibrate it above.' },
     { key: 'cameraFovSource', kind: 'hidden', value: 'default' },
+    { key: 'cameraId', kind: 'hidden', value: '' },
     { key: 'cameraPitch', group: 'Webcam', label: 'Tilted down by', unit: '°', min: -45, max: 45, step: 0.5, value: 0 },
     { key: 'cameraMirrored', group: 'Webcam', label: 'Picture arrives mirrored', kind: 'checkbox', value: false, help: 'Tick if moving left moves the view the wrong way.' },
     { key: 'measureEyes', group: 'Webcam', label: 'Measure the distance between my eyes', kind: 'checkbox', value: false, help: 'A guess from the size of your irises, in the first few seconds of tracking. An optician\'s figure, or the average already below, is usually better.' },

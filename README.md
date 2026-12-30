@@ -66,8 +66,9 @@ The illusion depends on the numbers matching the real world. In the settings:
    of the display the page fills: when it isn't fullscreen, that's worked out from where the browser
    says its window is, which is close but not exact (and not offered at all on some systems), so
    fullscreen is best.
-2. **Webcam:** where its lens is, measured from the centre of the screen (usually straight up: half
-   the screen height plus the bezel), and whether it's tilted down.
+2. **Webcam:** with more than one, choose it at the top of the settings once tracking has started.
+   Then where its lens is, measured from the centre of the screen (usually straight up: half the screen
+   height plus the bezel), and whether it's tilted down.
 3. **Field of view:** set automatically, from its specification, for common webcams, recognised by
    the name the browser reports (Logitech C920 and similar, Brio, StreamCam, Microsoft LifeCam,
    Razer Kiyo, Insta360 Link). For others, sit facing the webcam at a measured distance, enter it,

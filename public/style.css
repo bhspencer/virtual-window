@@ -166,3 +166,15 @@ p { margin: 6px 0; }
     color: #fff;
     font-size: 14px;
 }
+
+.camera {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 0;
+}
+
+.camera select {
+    flex: 1;
+    min-width: 0;
+}

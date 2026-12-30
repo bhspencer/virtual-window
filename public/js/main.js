@@ -317,12 +317,29 @@ async function startTracking() {
         $('toggle-tracking').textContent = 'Stop tracking';
         $('status').textContent = 'Tracking. Move your head: the view should shift as a real window\'s would.';
         $('preview').hidden = $('panel').hidden;
+        listCameras();
         keepAwake();
     } catch (e) {
         console.error(e);
         $('status').textContent = `Couldn't start tracking: ${e.message}. Move the mouse to look around instead.`;
     }
 }
+
+/** Offers the webcams to choose from, when there's more than one. */
+async function listCameras() {
+    const cameras = await tracker.cameras();
+    $('camera').replaceChildren(...cameras.map(({ id, label }) => new Option(label, id, false, id === tracker.camera?.id)));
+    $('camera-choice').hidden = cameras.length < 2;
+}
+navigator.mediaDevices?.addEventListener('devicechange', () => { if (tracker.running) listCameras(); });
+$('camera').addEventListener('change', () => {
+    settings.set('cameraId', $('camera').value);
+    // Another webcam sees differently: forget the last one's field of view.
+    settings.set('cameraFov', SETTINGS.find((s) => s.key === 'cameraFov').value);
+    settings.set('cameraFovSource', 'default');
+    tracker.stop();
+    startTracking();
+});
 
 $('toggle-tracking').addEventListener('click', () => {
     if (tracker.running) {
