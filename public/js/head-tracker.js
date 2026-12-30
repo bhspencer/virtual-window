@@ -39,8 +39,12 @@ export class HeadTracker {
         });
     }
 
-    startWorker() {
-        this.worker = new Worker(new URL('./face-worker.js', import.meta.url), { type: 'module' });
+    async startWorker() {
+        const url = new URL('./face-worker.js', import.meta.url);
+        // Reloading the page doesn't refresh a worker's cached copy, which would then be out of step with the
+        // rest after an update: have the browser check it first. (Offline, the cached one will do.)
+        await fetch(url, { cache: 'no-cache' }).catch(() => {});
+        this.worker = new Worker(url, { type: 'module' });
         this.worker.onmessage = ({ data }) => {
             const { resolve, reject } = this.waiting.get(data.id);
             this.waiting.delete(data.id);
@@ -65,7 +69,7 @@ export class HeadTracker {
         this.resetSmoothing();
         const delegate = this.settings.get('trackerDelegate');
         if (!this.worker || this.delegate !== delegate) {
-            if (!this.worker) this.startWorker();
+            if (!this.worker) await this.startWorker();
             this.drawing = await this.ask({ type: 'start', delegate, base: new URL('../', import.meta.url).href });
             this.delegate = delegate;
         }
