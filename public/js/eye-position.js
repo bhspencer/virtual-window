@@ -59,95 +59,89 @@ export function calibrateHfov(face, ipd, measuredDistance) {
 }
 
 /**
- * The One Euro filter (Casiez, Roussel & Vogel, CHI 2012): smooths a noisy signal hard while it is
- * still, and lightly while it moves fast, so the view is steady when the viewer is and doesn't lag
- * when they move. minCutoff (Hz): smoothing at rest, lower is steadier. beta: how quickly smoothing
- * eases with speed.
- */
-export class OneEuroFilter {
-    constructor(minCutoff = 1.0, beta = 0.5, dCutoff = 1.0) {
-        this.minCutoff = minCutoff;
-        this.beta = beta;
-        this.dCutoff = dCutoff;
-        this.reset();
-    }
-
-    reset() {
-        this.x = null;
-        this.dx = 0;
-        this.t = null;
-    }
-
-    static alpha(cutoff, dt) {
-        const tau = 1 / (2 * Math.PI * cutoff);
-        return 1 / (1 + tau / dt);
-    }
-
-    /** The filtered value of x, measured at time t (seconds). */
-    filter(x, t) {
-        if (this.x === null) {
-            this.x = x;
-            this.t = t;
-            return x;
-        }
-        const dt = Math.max(1e-3, t - this.t);
-        this.t = t;
-        const dx = (x - this.x) / dt;
-        this.dx += OneEuroFilter.alpha(this.dCutoff, dt) * (dx - this.dx);
-        const cutoff = this.minCutoff + this.beta * Math.abs(this.dx);
-        this.x += OneEuroFilter.alpha(cutoff, dt) * (x - this.x);
-        return this.x;
-    }
-}
-
-/**
  * One coordinate of the viewer's eye, from measurements that arrive late and a little noisy, given for
  * any moment asked about. By the time a webcam frame has been taken, delivered and searched for a face,
  * and the picture drawn from it reaches the screen, the head has moved on by a tenth of a second or so,
  * and a view that trails the head looks like a picture sliding about, not a window. So this keeps the
  * speed as well as the position, and carries the movement forward to when the picture will be seen.
  *
- * The position is smoothed by a One Euro filter. Speeds around `noiseSpeed` (m/s) and below are mostly
- * measurement noise and aren't carried forward, so the view is steady when the viewer is.
+ * It's a Kalman filter for something moving at a slowly changing speed, which copes with frames that
+ * are skipped or arrive unevenly. `noise` is how far out a measurement typically is (m) and `agility` how
+ * readily the head changes speed; only their proportion matters. Speeds around `noiseSpeed` (m/s) and
+ * below are mostly noise and aren't carried forward, so the view is steady when the viewer is.
+ *
+ * Each measurement corrects the guess made since the last one. Taking the correction all at once would
+ * make the view jump, so it's eased in.
  */
 export class MotionFilter {
-    constructor({ minCutoff, beta, speedCutoff, noiseSpeed }) {
-        this.settled = { minCutoff, beta };
-        this.noiseSpeed = noiseSpeed;
-        this.position = new OneEuroFilter(minCutoff, beta, speedCutoff);
+    constructor({ noise, agility, noiseSpeed }) {
+        Object.assign(this, { noise, agility, noiseSpeed });
+        this.reset();
     }
 
     reset() {
-        this.position.reset();
+        this.t = null;
+        this.asked = null;
+        /** What's left of the last correction to ease in, and when it was made. */
+        this.correction = { size: 0, t: 0 };
     }
 
     /** x, measured at time t (seconds). `smoothing`: 1 as designed; more is steadier but lags more. */
     add(x, t, smoothing = 1) {
-        // Two readings at practically the same moment would look like an enormous speed.
-        if (this.position.t !== null && t - this.position.t < 0.004) return;
-        this.position.minCutoff = this.settled.minCutoff / smoothing;
-        this.position.beta = this.settled.beta / smoothing;
-        this.position.filter(x, t);
+        if (this.t !== null && t - this.t > LONGEST_GAP) this.reset();
+        if (this.t === null) {
+            Object.assign(this, { t, x, speed: 0, varX: this.noise ** 2, covar: 0, varSpeed: 0.01 });
+            return;
+        }
+        // Not two readings of the same moment.
+        const dt = t - this.t;
+        if (dt < 0.004) return;
+        const shown = this.asked === null ? null : this.at(this.asked);
+
+        const q = this.agility ** 2, r = (this.noise * smoothing) ** 2;
+        const varX = this.varX + 2 * dt * this.covar + dt * dt * this.varSpeed + q * dt ** 3 / 3;
+        const covar = this.covar + dt * this.varSpeed + q * dt * dt / 2;
+        const varSpeed = this.varSpeed + q * dt;
+        const kx = varX / (varX + r), ks = covar / (varX + r);
+        const expected = this.x + this.speed * dt;
+        this.x = expected + kx * (x - expected);
+        this.speed += ks * (x - expected);
+        this.varX = (1 - kx) * varX;
+        this.covar = (1 - kx) * covar;
+        this.varSpeed = varSpeed - ks * covar;
+        this.t = t;
+
+        if (shown !== null) this.correction = { size: shown - this.ahead(this.asked), t: this.asked };
     }
 
-    /** Where it will be at time t, no more than MAX_LOOK_AHEAD past the last measurement. */
+    /** Where it will be at time t, going by the last measurement alone. */
+    ahead(t) {
+        const { x, speed, noiseSpeed } = this;
+        const carried = speed ** 3 / (speed ** 2 + noiseSpeed ** 2);
+        return x + carried * Math.min(MAX_LOOK_AHEAD, Math.max(0, t - this.t));
+    }
+
+    /** Where to draw it for time t, no more than MAX_LOOK_AHEAD past the last measurement. */
     at(t) {
-        const { x, dx, t: last } = this.position;
-        const speed = dx * dx / (dx * dx + this.noiseSpeed * this.noiseSpeed);
-        return x + dx * speed * Math.min(MAX_LOOK_AHEAD, Math.max(0, t - last));
+        this.asked = t;
+        return this.ahead(t) + this.correction.size * Math.exp(-Math.max(0, t - this.correction.t) / EASE);
     }
 }
 
 /** Seconds. Further than this and a guess at where the head is going does more harm than good. */
 export const MAX_LOOK_AHEAD = 0.15;
+/** Seconds over which a correction is eased in. */
+const EASE = 0.08;
+/** Seconds without a measurement after which the old ones say nothing about the speed now. */
+const LONGEST_GAP = 0.5;
 
 /** The filters for the eye's three coordinates. Distance is measured the least steadily. */
 export function eyeFilters() {
-    const across = { minCutoff: 1.2, beta: 50, speedCutoff: 3, noiseSpeed: 0.04 };
+    const across = { noise: 0.002, agility: 0.2, noiseSpeed: 0.03 };
     return {
         x: new MotionFilter(across),
         y: new MotionFilter(across),
-        z: new MotionFilter({ minCutoff: 1, beta: 10, speedCutoff: 1, noiseSpeed: 0.15 })
+        z: new MotionFilter({ noise: 0.012, agility: 0.5, noiseSpeed: 0.1 })
     };
 }
 

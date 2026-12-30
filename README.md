@@ -22,7 +22,7 @@ every asset is served from the app itself.
     orientation.
   - **Keeping up:** a webcam frame is always a little old by the time the picture drawn from it is
     seen, and a view that trails the head looks like a sliding picture, not a window. The eye's
-    movement is smoothed (a One Euro filter) and carried forward to when the picture will be seen.
+    movement is smoothed (a Kalman filter) and carried forward to when the picture will be seen.
   - **In a worker** (`face-worker.js`), so that searching for the face doesn't hold up the drawing.
   - **Losing the face:** the view glides back to a resting viewpoint.
 - **The scene** (`public/js/scene/`), all generated in code, with no image or model files:
@@ -95,9 +95,12 @@ is handy while calibrating: walk to a measured spot and check it agrees.
    the screen is flat, however good the tracking. If it works with one eye, the tracking is fine.
 3. If the box **trails** your head, raise *Look ahead*; if it **overshoots** when you stop, lower it. If
    it **trembles** while you're still, raise *Smoothing*.
-4. If it **shears or stretches** as you move, check the screen's size and where the webcam is, then the
+4. If it **moves in steps**, look at the readout. Drawing should be near 60 fps (it lowers the
+   resolution by itself if it isn't); failing that, lower *Detail*. The tracker should be near the webcam's
+   rate, usually 30 fps: more light helps, as webcams slow down in the dark.
+5. If it **shears or stretches** as you move, check the screen's size and where the webcam is, then the
    distance in the readout against a tape measure, and **Calibrate** if they differ.
-5. Turn off anything that makes the webcam follow you, such as Center Stage or auto framing.
+6. Turn off anything that makes the webcam follow you, such as Center Stage or auto framing.
 
 Face tracking runs on the CPU by default. On the GPU it competes with the scene for the graphics
 card, and on a modest one the browser can drop the scene. If that happens, the window says so and

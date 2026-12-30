@@ -152,6 +152,29 @@ window.addEventListener('wheel', (e) => {
 
 // --- The loop -------------------------------------------------------------------------------------
 
+/**
+ * Draws fewer pixels when the graphics card can't keep up, as fullscreen on a 5K display may be: moving
+ * smoothly matters more to the illusion than sharpness. If fewer don't help, something else is the
+ * limit, so it puts them back and stops trying.
+ */
+const SMOOTH_FPS = 50, FEWEST_PIXELS = 0.75;
+let slowSeconds = 0, lowered = null, keepingUp = true;
+function keepUp() {
+    if (!keepingUp || document.hidden) return;
+    const ratio = renderer.getPixelRatio();
+    slowSeconds = fps < SMOOTH_FPS ? slowSeconds + 1 : 0;
+    // A few seconds: the first are slow while the scene is made ready, and any one may be a hiccup.
+    if (slowSeconds < 3) return;
+    slowSeconds = 0;
+    if (lowered && fps < lowered.fps * 1.1) {
+        renderer.setPixelRatio(lowered.ratio);
+        keepingUp = false;
+    } else if (ratio > FEWEST_PIXELS) {
+        lowered = { ratio, fps };
+        renderer.setPixelRatio(Math.max(FEWEST_PIXELS, ratio * 0.75));
+    }
+}
+
 const clock = new THREE.Timer();
 let frames = 0, fps = 0, fpsSince = performance.now();
 
@@ -178,6 +201,7 @@ function frame() {
         fps = frames * 1000 / (now - fpsSince);
         frames = 0;
         fpsSince = now;
+        keepUp();
         showReadout();
     }
     if (!$('preview').hidden) drawPreview();
@@ -424,7 +448,7 @@ function showReadout() {
             return `pane   ${cm(pane.w)} × ${cm(pane.h).trim()} cm, centre x ${cm(pane.cx).trim()} y ${cm(pane.cy).trim()} cm${document.fullscreenElement ? ' (fullscreen)' : ''}`;
         })(),
         `source ${tracker.running ? (latest && performance.now() - latest.at < 1200 ? 'webcam' : 'webcam, no face') : mouseEye ? 'mouse' : 'resting'}`,
-        `render ${fps.toFixed(0)} fps   tracker ${tracker.detectionsPerSecond} fps, ${tracker.delay.toFixed(0)} ms behind`
+        `render ${fps.toFixed(0)} fps at ${renderer.domElement.width} × ${renderer.domElement.height}   tracker ${tracker.detectionsPerSecond} fps, ${tracker.delay.toFixed(0)} ms behind`
     ].join('\n');
 }
 
