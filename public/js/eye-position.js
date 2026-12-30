@@ -118,13 +118,15 @@ export function calibrateHfov(face, ipd, measuredDistance) {
  * It's a Kalman filter for something moving at a slowly changing speed, which copes with frames that
  * are skipped or arrive unevenly. `noise` is how far out a measurement typically is (m) and `agility` how
  * readily the head changes speed; only their proportion matters. Speeds around `noiseSpeed` (m/s) and
- * below are mostly noise and aren't carried forward, so the view is steady when the viewer is. `ease` is
- * about how long a correction takes to come in (s).
+ * below are mostly noise and aren't carried forward, so the view is steady when the viewer is.
+ *
+ * Carrying the speed alone forward runs past when the head stops, and the view springs back like a
+ * rubber band. So its slowing is carried forward too: the movement comes to rest, and doesn't reverse.
  *
  * Each measurement corrects the guess made since the last one, in both position and speed. Taking the
  * correction all at once would make the view jump, and changing its speed all at once makes it twitch at
  * the webcam's frame rate, so both are eased in: the view carries on just as it was moving, and is drawn
- * over to the new path.
+ * over to the new path. `ease` is about how long that takes (s).
  */
 export class MotionFilter {
     constructor({ noise, agility, noiseSpeed, ease }) {
@@ -144,6 +146,10 @@ export class MotionFilter {
         if (this.t !== null && t - this.t > LONGEST_GAP) this.reset();
         if (this.t === null) {
             Object.assign(this, { t, x, speed: 0, varX: this.noise ** 2, covar: 0, varSpeed: 0.01 });
+            /** The last measurement as it came, the speed since the one before, and how that's changing. */
+            this.last = { x, speed: null, acceleration: 0 };
+            /** What's carried forward: a speed, and how fast it's slowing (never less than 0). */
+            this.carried = { speed: 0, slowing: 0 };
             return;
         }
         // Not two readings of the same moment.
@@ -151,18 +157,21 @@ export class MotionFilter {
         if (dt < 0.004) return;
         const shown = this.asked === null ? null : { x: this.at(this.asked), speed: this.speedAt(this.asked) };
 
+        // Where it was expected, had it gone on slowing as it was.
+        const lost = Math.sign(this.speed) * Math.min(Math.abs(this.speed), this.carried.slowing * dt);
+        const expected = this.x + (this.speed - lost / 2) * dt;
         const q = this.agility ** 2, r = (this.noise * smoothing) ** 2;
         const varX = this.varX + 2 * dt * this.covar + dt * dt * this.varSpeed + q * dt ** 3 / 3;
         const covar = this.covar + dt * this.varSpeed + q * dt * dt / 2;
         const varSpeed = this.varSpeed + q * dt;
         const kx = varX / (varX + r), ks = covar / (varX + r);
-        const expected = this.x + this.speed * dt;
         this.x = expected + kx * (x - expected);
-        this.speed += ks * (x - expected);
+        this.speed += ks * (x - expected) - lost;
         this.varX = (1 - kx) * varX;
         this.covar = (1 - kx) * covar;
         this.varSpeed = varSpeed - ks * covar;
         this.t = t;
+        this.carry(x, dt);
 
         if (shown !== null) {
             const size = shown.x - this.ahead(this.asked);
@@ -170,19 +179,37 @@ export class MotionFilter {
         }
     }
 
+    /** Works out what to carry forward from a measurement x, taken dt after the last. */
+    carry(x, dt) {
+        const { last } = this;
+        const latest = (x - last.x) / dt;
+        const change = last.speed === null ? 0 : (latest - last.speed) / dt;
+        const acceleration = last.acceleration + (change - last.acceleration) * 0.6;
+        this.last = { x, speed: latest, acceleration };
+
+        let speed = this.speed;
+        const slowing = Math.max(0, -acceleration * Math.sign(speed));
+        if (slowing > 0) {
+            // The filter is slow to notice, so go no faster than the measurements now show.
+            const now = latest + acceleration * dt / 2;
+            if (now * speed <= 0) speed = 0;
+            else if (Math.abs(now) < Math.abs(speed)) speed = now;
+        }
+        this.carried = { speed: speed ** 3 / (speed ** 2 + this.noiseSpeed ** 2), slowing };
+    }
+
     /** Where it will be at time t, going by the last measurement alone. */
     ahead(t) {
-        return this.x + this.carried * Math.min(MAX_LOOK_AHEAD, Math.max(0, t - this.t));
+        const { speed, slowing } = this.carried;
+        let dt = Math.min(MAX_LOOK_AHEAD, Math.max(0, t - this.t));
+        if (slowing > 0) dt = Math.min(dt, Math.abs(speed) / slowing);
+        return this.x + speed * dt - Math.sign(speed) * slowing * dt * dt / 2;
     }
 
     /** Its speed then, by the same reckoning. */
     aheadSpeed(t) {
-        return t - this.t < MAX_LOOK_AHEAD ? this.carried : 0;
-    }
-
-    /** The speed to carry forward: the measured one, less if it's no more than noise. */
-    get carried() {
-        return this.speed ** 3 / (this.speed ** 2 + this.noiseSpeed ** 2);
+        const { speed, slowing } = this.carried, dt = Math.max(0, t - this.t);
+        return dt < MAX_LOOK_AHEAD ? Math.sign(speed) * Math.max(0, Math.abs(speed) - slowing * dt) : 0;
     }
 
     /** Where to draw it for time t, no more than MAX_LOOK_AHEAD past the last measurement. */
