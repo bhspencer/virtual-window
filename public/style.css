@@ -154,6 +154,32 @@ p { margin: 6px 0; }
     color: #e8f0ff;
 }
 
+/* Black, so that a glossy screen reflects the viewer. */
+#mirror {
+    position: fixed;
+    inset: 0;
+    background: #000;
+}
+
+#eye-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 2px;
+    margin-top: -1px;
+    background: #e33;
+}
+
+#mirror-text {
+    position: absolute;
+    bottom: 12px;
+    width: 100%;
+    margin: 0;
+    text-align: center;
+    color: #888;
+    font-size: 15px;
+}
+
 #lean {
     position: fixed;
     top: 16px;

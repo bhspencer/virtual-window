@@ -196,8 +196,22 @@ function frame(frameTime) {
     recorder.drawn(frameTime, now, eye, wasTracked);
 
     if (!$('preview').hidden) drawPreview();
+    if (!$('mirror').hidden) drawMirror(pane);
 }
 requestAnimationFrame(frame);
+
+/**
+ * Checks the tracking with no geometry but a mirror's: in a black, glossy screen the viewer sees their
+ * own eyes at the point straight in front of them, so a line drawn at the height the eyes are measured
+ * at should run through their reflection.
+ */
+function drawMirror(pane) {
+    $('eye-line').hidden = !wasTracked;
+    $('eye-line').style.top = `${(0.5 - (eye.y - pane.cy) / pane.h) * 100}%`;
+    $('mirror-text').textContent = wasTracked
+        ? `The line should run through your eyes' reflection. Up and down arrows move it (webcam tilt ${settings.get('cameraPitch')}°). M to go back.`
+        : 'Can\'t see your face. If tracking is off, press M, then S, and start it.';
+}
 
 // --- The panel ------------------------------------------------------------------------------------
 
@@ -319,6 +333,16 @@ window.addEventListener('keydown', (e) => {
     if (e.key === 'f' || e.key === 'F') toggleFullscreen();
     if (e.key === 'r' || e.key === 'R') record();
     if (e.key === 'Escape') openPanel(false);
+    if (e.key === 'm' || e.key === 'M') $('mirror').hidden = !$('mirror').hidden;
+    if (!$('mirror').hidden) {
+        // The usual reason for the line being off is a webcam that doesn't point quite straight out.
+        const step = { ArrowUp: -0.5, ArrowDown: 0.5 }[e.key];
+        if (step) {
+            e.preventDefault();
+            settings.set('cameraPitch', Math.min(45, Math.max(-45, settings.get('cameraPitch') + step)));
+        }
+        return;
+    }
     // For matching the box to the lines of the laptop's base while looking at it.
     if (outside.setPane && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
         e.preventDefault();
