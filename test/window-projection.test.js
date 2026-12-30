@@ -55,3 +55,24 @@ test('a screen leaning back: the eye and camera turn with it, and the pane\'s co
     // Leaning back, the screen's top is further away than its bottom.
     assert.ok(corner.z < 0);
 });
+
+test('the test room\'s floor carries on the lines of a laptop\'s base, wherever it\'s seen from and however the lid leans', async () => {
+    const THREE = await import('three');
+    const { levelBehind } = await import('../public/js/scene/test-room.js');
+    const w = 0.3456, h = 0.2234;
+    for (const degrees of [0, 10, 25]) for (const eye of [{ x: -0.05, y: 0, z: 0.66 }, { x: 0.2, y: 0.15, z: 0.5 }]) for (const side of [-1, 1]) {
+        const lean = degrees * Math.PI / 180;
+        const camera = new THREE.PerspectiveCamera();
+        applyWindowProjection(camera, eye, w, h, 100, lean);
+        const inBox = (x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(levelBehind(lean));
+        const corner = inBox(side * w / 2, -h / 2, 0);
+        // The box's front corner is the picture's corner.
+        const at = corner.clone().project(camera);
+        assert.ok(Math.abs(at.x - side) < 1e-9 && Math.abs(at.y + 1) < 1e-9, `${at.x}, ${at.y}`);
+        // The base comes straight out, level; the floor's edge goes back. One line, so in one plane with the eye.
+        const from = (p) => p.clone().sub(camera.position);
+        const base = from(corner.clone().add(new THREE.Vector3(0, 0, 0.1)));
+        const edge = from(inBox(side * w / 2, -h / 2, -0.6));
+        assert.ok(Math.abs(from(corner).normalize().dot(base.cross(edge).normalize())) < 1e-9, `leaning ${degrees}`);
+    }
+});

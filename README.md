@@ -95,12 +95,16 @@ is handy while calibrating: walk to a measured spot and check it agrees.
    the screen is flat, however good the tracking. If it works with one eye, the tracking is fine.
 3. If the box **trails** your head, raise *Look ahead*; if it **overshoots** when you stop, lower it. If
    it **trembles** while you're still, raise *Smoothing*.
-4. If it **moves in steps**, look at the readout. Drawing should be near 60 fps (it lowers the
+4. If the edges of the box's floor don't carry straight on from the sides of the laptop's base, change
+   *Leans back from upright by* until they do. (They start a little in from the base's sides, as the lit
+   area does, but should run in the same direction.) If they only line up from some places, check the
+   screen's size.
+5. If it **moves in steps**, look at the readout. Drawing should be near 60 fps (it lowers the
    resolution by itself if it isn't); failing that, lower *Detail*. The tracker should be near the webcam's
    rate, usually 30 fps: more light helps, as webcams slow down in the dark.
-5. If it **shears or stretches** as you move, check the screen's size and where the webcam is, then the
+6. If it **shears or stretches** as you move, check the screen's size and where the webcam is, then the
    distance in the readout against a tape measure, and **Calibrate** if they differ.
-6. Turn off anything that makes the webcam follow you, such as Center Stage or auto framing.
+7. Turn off anything that makes the webcam follow you, such as Center Stage or auto framing.
 
 If none of that settles it, press **R** while tracking and follow the prompts for half a minute. It saves
 `virtual-window-log.json` to the downloads folder: the numbers measured in every webcam frame and drawn in

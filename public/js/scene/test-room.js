@@ -2,6 +2,9 @@
 // exactly at the picture's edges and go straight back, with posts and rings at known depths. Everything
 // is close, so a mistake in the tracking or the measurements shows at once, which it doesn't with
 // distant hills. When it's right the box looks solid and still, and the screen looks like its open front.
+//
+// It runs back level, however the screen leans, so its floor's edges carry on the lines of whatever the
+// screen stands on: a laptop's base, or the edges of a desk square to it.
 import * as THREE from 'three';
 
 const DEPTH = 0.6;
@@ -21,6 +24,19 @@ function wall(w, h, color) {
     return group;
 }
 
+/**
+ * From a box square to an upright screen to one whose front is a screen leaning back by `lean`: each
+ * upright line leans with the screen, and those going back stay level.
+ */
+export function levelBehind(lean) {
+    return new THREE.Matrix4().set(
+        1, 0, 0, 0,
+        0, Math.cos(lean), 0, 0,
+        0, -Math.sin(lean), 1, 0,
+        0, 0, 0, 1
+    );
+}
+
 export function createTestRoom() {
     const group = new THREE.Group();
     group.name = 'test room';
@@ -32,11 +48,14 @@ export function createTestRoom() {
         setPane(w, h, lean) {
             group.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
             group.clear();
-            group.rotation.x = -lean;
+            const box = new THREE.Group();
+            box.matrixAutoUpdate = false;
+            box.matrix.copy(levelBehind(lean));
+            group.add(box);
             const place = (mesh, x, y, z, rx = 0, ry = 0) => {
                 mesh.position.set(x, y, z);
                 mesh.rotation.set(rx, ry, 0);
-                group.add(mesh);
+                box.add(mesh);
             };
             place(wall(w, h, 0xc9d6df), 0, 0, -DEPTH);
             place(wall(w, DEPTH, 0x9fb0bd), 0, -h / 2, -DEPTH / 2, -Math.PI / 2);
