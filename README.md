@@ -55,7 +55,7 @@ npm start               # https://localhost:8460/
 
 Open it in Chrome or Edge on that machine, press **F** for fullscreen, open the settings (gear, or
 **S**) and press **Start tracking**. Once the camera is allowed, tracking starts by itself on later
-loads. With no camera, the mouse moves the viewpoint and the wheel moves it nearer or further.
+loads. Until it's tracking, the view is from straight in front, at the *viewing distance*.
 
 ## Setting it up
 

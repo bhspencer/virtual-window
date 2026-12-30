@@ -1,5 +1,5 @@
 // The virtual window: renders the countryside as seen through the screen from wherever the viewer's
-// eyes are, tracked by the webcam (or, with no camera, steered by the mouse).
+// eyes are, tracked by the webcam.
 import * as THREE from 'three';
 import { Settings, SETTINGS } from './settings.js';
 import { applyWindowProjection } from './window-projection.js';
@@ -101,10 +101,8 @@ const recorder = new Recorder();
 const tracker = new HeadTracker(settings, recorder);
 const resting = () => ({ x: 0, y: 0, z: settings.get('restingDistance') / 100 });
 let eye = resting();
-let mouseEye = null;
-let mouseDistance = null;
 
-/** Where the view should be from now: the tracked eye, the mouse, or the resting viewpoint. */
+/** Where the view should be from now: the tracked eye, or the resting viewpoint. */
 function targetEye(now) {
     const latest = tracker.latest;
     if (tracker.running && latest && now - latest.at < 1200) {
@@ -112,7 +110,6 @@ function targetEye(now) {
         if (!settings.get('followDistance')) eye.z = settings.get('restingDistance') / 100;
         return { eye, tracked: true };
     }
-    if (!tracker.running && mouseEye) return { eye: mouseEye, tracked: false };
     return { eye: resting(), tracked: false };
 }
 
@@ -134,23 +131,10 @@ function updateEye(now, dt) {
     }
     if (wasTracked) tracker.resetSmoothing();
     wasTracked = false;
-    // Glide back to the resting viewpoint, or follow the mouse.
-    const k = 1 - Math.exp(-dt / (mouseEye && !tracker.running ? 0.08 : 0.9));
+    // Glide back to the resting viewpoint.
+    const k = 1 - Math.exp(-dt / 0.9);
     for (const axis of ['x', 'y', 'z']) eye[axis] += (target.eye[axis] - eye[axis]) * k;
 }
-
-// Without a camera: the pointer's position over the window moves the eye across a metre-wide space;
-// the wheel moves it nearer or further.
-window.addEventListener('pointermove', (e) => {
-    if (tracker.running || !$('panel').hidden) return;
-    if (mouseDistance === null) mouseDistance = settings.get('restingDistance') / 100;
-    mouseEye = { x: (e.clientX / window.innerWidth - 0.5) * 1.0, y: -(e.clientY / window.innerHeight - 0.5) * 0.6, z: mouseDistance };
-});
-window.addEventListener('wheel', (e) => {
-    if (tracker.running || !mouseEye) return;
-    mouseDistance = Math.min(5, Math.max(0.25, mouseDistance * Math.exp(e.deltaY * 0.001)));
-    mouseEye.z = mouseDistance;
-}, { passive: true });
 
 // --- The loop -------------------------------------------------------------------------------------
 
@@ -287,7 +271,6 @@ settings.onChange((key, value) => {
         renderer.shadowMap.enabled = value;
         scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
     }
-    if (key === 'restingDistance') mouseDistance = null;
     if (key === 'debug') showReadout();
     // Set by the tracker (the webcam's field of view, the measured eye spacing): show the new value.
     const field = document.querySelector(`#settings-form [data-key="${key}"]`);
@@ -341,7 +324,6 @@ async function startTracking() {
     $('status').textContent = 'Starting the webcam and the face tracker…';
     try {
         await tracker.start();
-        mouseEye = null;
         $('toggle-tracking').textContent = 'Stop tracking';
         $('status').textContent = 'Tracking. Move your head: the view should shift as a real window\'s would.';
         $('preview').hidden = $('panel').hidden;
@@ -349,7 +331,7 @@ async function startTracking() {
         keepAwake();
     } catch (e) {
         console.error(e);
-        $('status').textContent = `Couldn't start tracking: ${e.message}. Move the mouse to look around instead.`;
+        $('status').textContent = `Couldn't start tracking: ${e.message}.`;
     }
 }
 
@@ -373,7 +355,7 @@ $('toggle-tracking').addEventListener('click', () => {
     if (tracker.running) {
         tracker.stop();
         $('toggle-tracking').textContent = 'Start tracking';
-        $('status').textContent = 'Not tracking: move the mouse to look around.';
+        $('status').textContent = 'Not tracking.';
         $('preview').hidden = true;
     } else {
         startTracking();
@@ -470,7 +452,7 @@ function showReadout() {
             const pane = picture();
             return `pane   ${cm(pane.w)} × ${cm(pane.h).trim()} cm, centre x ${cm(pane.cx).trim()} y ${cm(pane.cy).trim()} cm${document.fullscreenElement ? ' (fullscreen)' : ''}`;
         })(),
-        `source ${tracker.running ? (latest && performance.now() - latest.at < 1200 ? 'webcam' : 'webcam, no face') : mouseEye ? 'mouse' : 'resting'}`,
+        `source ${tracker.running ? (latest && performance.now() - latest.at < 1200 ? 'webcam' : 'webcam, no face') : 'resting'}`,
         `render ${fps.toFixed(0)} fps at ${renderer.domElement.width} × ${renderer.domElement.height}   tracker ${tracker.detectionsPerSecond} fps, ${tracker.delay.toFixed(0)} ms behind`
     ].join('\n');
 }
