@@ -112,7 +112,7 @@ function follow(axis, path) {
 test('the view keeps up with a moving head, and moves smoothly', () => {
     // A 10 cm sway, one way and back in two seconds; and a gentler one.
     const sway = (t) => 0.1 * Math.sin(Math.PI * t), gentle = (t) => 0.05 * Math.sin(0.4 * Math.PI * t);
-    for (const [axis, path, error, jump] of [['x', sway, 20, 7], ['x', gentle, 4, 2], ['z', sway, 27, 9], ['z', gentle, 7, 2.5]]) {
+    for (const [axis, path, error, jump] of [['x', sway, 20, 7], ['x', gentle, 4, 2], ['z', sway, 32, 9], ['z', gentle, 9, 2.5]]) {
         const r = follow(axis, path);
         assert.ok(r.error < error, `${axis}: ${r.error.toFixed(1)} mm out, on average`);
         assert.ok(r.jump < jump, `${axis}: jumped ${r.jump.toFixed(1)} mm`);
@@ -146,4 +146,32 @@ test('the view can be drawn for one eye: half the eye spacing to that side', () 
     const face = seen(0, 0, 0.6);
     close(eyePoint(face, { ...camera, viewFrom: 'right' }).x, IPD / 2, 1e-9, 'the right eye');
     close(eyePoint(face, { ...camera, viewFrom: 'left' }).x, -IPD / 2, 1e-9, 'the left eye');
+});
+
+test('corrections change the drawn speed gradually, not in steps at the webcam\'s frame rate', () => {
+    const filter = eyeFilters().x;
+    const path = (t) => 0.1 * Math.sin(Math.PI * t);
+    let k = 0, before = null, speed = null, worst = 0;
+    for (let now = 0; now < 8; now += 1 / 120) {
+        for (; k / 30 + 0.02 <= now; k++) filter.add(path(k / 30) + 0.0003 * Math.sin(k * 2.399), k / 30);
+        if (now < 1) continue;
+        const x = filter.at(now + 0.045);
+        const moving = before === null ? null : (x - before) * 120;
+        if (speed !== null) worst = Math.max(worst, Math.abs(moving - speed));
+        [before, speed] = [x, moving];
+    }
+    // The head's own speed changes by up to 8 mm/s from one drawn frame to the next.
+    assert.ok(worst < 0.035, `the speed jumped by ${(worst * 1000).toFixed(0)} mm/s`);
+});
+
+import { DistanceMeter, faceDistance } from '../public/js/eye-position.js';
+
+test('the distance is as steady as the whole face\'s, at the scale the eyes give', () => {
+    const meter = new DistanceMeter();
+    // A face 8% bigger than average, so its own distance reads short; the eyes' reading is noisy.
+    const matrix = (z) => { const m = new Array(16).fill(0); m[0] = m[5] = m[10] = m[15] = 1; m[14] = -(z * 100 / 1.08 * (H / 2 / Math.tan(31.5 * Math.PI / 180)) / f) - 3.4; return m; };
+    let out;
+    for (let i = 0; i < 300; i++) out = meter.measure({ ...seen(0, 0, 0.6 * (1 + 0.01 * Math.sin(i * 2.399))), matrix: matrix(0.6) }, camera);
+    close(faceDistance({ width: W, height: H, matrix: matrix(0.6) }, camera), 0.6 / 1.08, 1e-9, 'the face alone');
+    close(out, 0.6, 0.001, 'together');
 });

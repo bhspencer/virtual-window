@@ -1,6 +1,6 @@
 // The webcam: has the viewer's face found in each new frame (face-worker.js), works out where their eyes
 // are (eye-position.js), and says where they'll be when the next picture is seen.
-import { EYE_CORNERS, eyePoint, eyeFilters, eyeSpacingInIrises, IRIS_DIAMETER, median, knownWebcam, hfovFromDiagonal } from './eye-position.js';
+import { EYE_CORNERS, eyePoint, eyeFilters, DistanceMeter, eyeSpacingInIrises, IRIS_DIAMETER, median, knownWebcam, hfovFromDiagonal } from './eye-position.js';
 
 /** Frames of a face seen square-on to measure the eye spacing from: about five seconds' worth. */
 const SPACING_SAMPLES = 90;
@@ -14,6 +14,7 @@ export class HeadTracker {
         this.video.playsInline = true;
         this.video.muted = true;
         this.filters = eyeFilters();
+        this.distance = new DistanceMeter();
         /** The latest: raw (unsmoothed eye), face (for drawing), when it was photographed (taken) and found (at), ms. */
         this.latest = null;
         this.running = false;
@@ -141,7 +142,9 @@ export class HeadTracker {
         if (!landmarks) return;
         const centre = ([a, b]) => ({ x: (landmarks[a].x + landmarks[b].x) / 2, y: (landmarks[a].y + landmarks[b].y) / 2 });
         const face = { right: centre(EYE_CORNERS.right), left: centre(EYE_CORNERS.left), width, height, matrix };
-        const raw = eyePoint(face, this.settings.camera());
+        const camera = this.settings.camera();
+        face.distance = this.distance.measure(face, camera);
+        const raw = eyePoint(face, camera);
         if (![raw.x, raw.y, raw.z].every(Number.isFinite) || !(raw.z > 0.05 && raw.z < 10)) return;
         this.measureEyeSpacing(landmarks, face);
         const smoothing = this.settings.get('smoothing');
@@ -206,5 +209,6 @@ export class HeadTracker {
     /** Starts the smoothing afresh, as when the viewer has been away. */
     resetSmoothing() {
         for (const filter of Object.values(this.filters)) filter.reset();
+        this.distance.reset();
     }
 }

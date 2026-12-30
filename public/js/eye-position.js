@@ -18,15 +18,9 @@ export const EYE_CORNERS = { right: [33, 133], left: [362, 263] };
  * flipped left to right (some cameras and drivers do this).
  */
 export function eyePoint(face, camera) {
-    const { right, left, width, height, matrix } = face;
-    const f = (width / 2) / Math.tan((camera.hfovDeg * Math.PI / 180) / 2);
-    const du = (left.x - right.x) * width;
-    const dv = (left.y - right.y) * height;
-    // A head turned away shows its eyes closer together. The face's left-right axis, projected onto the
-    // image, has length sqrt(R00^2 + R10^2); dividing by it gives the separation face-on.
-    const facing = matrix ? Math.max(0.5, Math.hypot(matrix[0], matrix[1])) : 1;
-    const separation = Math.hypot(du, dv) / facing;
-    const distance = f * camera.ipd / separation;
+    const { right, left, width, height } = face;
+    const f = focalLength(width, camera);
+    const distance = face.distance ?? eyeDistance(face, camera);
 
     const seen = { left, right }[camera.viewFrom] ?? { x: (left.x + right.x) / 2, y: (left.y + right.y) / 2 };
     const u = seen.x * width;
@@ -44,6 +38,62 @@ export function eyePoint(face, camera) {
         y: camera.position.y + y,
         z: camera.position.z + z
     };
+}
+
+/** The camera's focal length, in pixels. */
+function focalLength(width, camera) {
+    return (width / 2) / Math.tan((camera.hfovDeg * Math.PI / 180) / 2);
+}
+
+/** How far the eyes are from the camera (m), from how far apart they look. */
+export function eyeDistance({ right, left, width, height, matrix }, camera) {
+    // A head turned away shows its eyes closer together. The face's left-right axis, projected onto the
+    // image, has length sqrt(R00^2 + R10^2); dividing by it gives the separation face-on.
+    const facing = matrix ? Math.max(0.5, Math.hypot(matrix[0], matrix[1])) : 1;
+    const separation = Math.hypot((left.x - right.x) * width, (left.y - right.y) * height) / facing;
+    return focalLength(width, camera) * camera.ipd / separation;
+}
+
+/** Between the eyes on the landmarker's own model of a face, in its coordinates (cm). */
+const MODEL_EYES = [0, 2.62, 3.4];
+/** The vertical field of view the landmarker supposes the camera to have (degrees). */
+const SUPPOSED_VFOV = 63;
+
+/**
+ * How far the eyes are from the camera (m), from how the landmarker fitted its model of a face to all of
+ * this one: some three times steadier than eyeDistance, but it supposes a face of average size and a
+ * camera of its own choosing. DistanceMeter puts the two together.
+ */
+export function faceDistance({ width, height, matrix: m }, camera) {
+    const [x, y, z] = MODEL_EYES;
+    const supposed = (height / 2) / Math.tan(SUPPOSED_VFOV * Math.PI / 360);
+    return -(m[2] * x + m[6] * y + m[10] * z + m[14]) / 100 * focalLength(width, camera) / supposed;
+}
+
+/**
+ * The eyes' distance, moving as faceDistance does, which is steady, but at the scale of eyeDistance,
+ * which is right on average: the proportion between them is averaged over a couple of seconds.
+ */
+export class DistanceMeter {
+    constructor() {
+        this.reset();
+    }
+
+    reset() {
+        this.proportion = null;
+        this.readings = 0;
+    }
+
+    /** The distance for one frame's face (m). */
+    measure(face, camera) {
+        const byEyes = eyeDistance(face, camera);
+        if (!face.matrix) return byEyes;
+        const byFace = faceDistance(face, camera);
+        this.readings++;
+        const latest = byEyes / byFace;
+        this.proportion = this.proportion === null ? latest : this.proportion + (latest - this.proportion) * Math.max(1 / this.readings, 1 / 60);
+        return byFace * this.proportion;
+    }
 }
 
 /**
@@ -68,14 +118,17 @@ export function calibrateHfov(face, ipd, measuredDistance) {
  * It's a Kalman filter for something moving at a slowly changing speed, which copes with frames that
  * are skipped or arrive unevenly. `noise` is how far out a measurement typically is (m) and `agility` how
  * readily the head changes speed; only their proportion matters. Speeds around `noiseSpeed` (m/s) and
- * below are mostly noise and aren't carried forward, so the view is steady when the viewer is.
+ * below are mostly noise and aren't carried forward, so the view is steady when the viewer is. `ease` is
+ * about how long a correction takes to come in (s).
  *
- * Each measurement corrects the guess made since the last one. Taking the correction all at once would
- * make the view jump, so it's eased in.
+ * Each measurement corrects the guess made since the last one, in both position and speed. Taking the
+ * correction all at once would make the view jump, and changing its speed all at once makes it twitch at
+ * the webcam's frame rate, so both are eased in: the view carries on just as it was moving, and is drawn
+ * over to the new path.
  */
 export class MotionFilter {
-    constructor({ noise, agility, noiseSpeed }) {
-        Object.assign(this, { noise, agility, noiseSpeed });
+    constructor({ noise, agility, noiseSpeed, ease }) {
+        Object.assign(this, { noise, agility, noiseSpeed, ease });
         this.reset();
     }
 
@@ -83,7 +136,7 @@ export class MotionFilter {
         this.t = null;
         this.asked = null;
         /** What's left of the last correction to ease in, and when it was made. */
-        this.correction = { size: 0, t: 0 };
+        this.correction = { size: 0, rate: 0, t: 0 };
     }
 
     /** x, measured at time t (seconds). `smoothing`: 1 as designed; more is steadier but lags more. */
@@ -96,7 +149,7 @@ export class MotionFilter {
         // Not two readings of the same moment.
         const dt = t - this.t;
         if (dt < 0.004) return;
-        const shown = this.asked === null ? null : this.at(this.asked);
+        const shown = this.asked === null ? null : { x: this.at(this.asked), speed: this.speedAt(this.asked) };
 
         const q = this.agility ** 2, r = (this.noise * smoothing) ** 2;
         const varX = this.varX + 2 * dt * this.covar + dt * dt * this.varSpeed + q * dt ** 3 / 3;
@@ -111,37 +164,56 @@ export class MotionFilter {
         this.varSpeed = varSpeed - ks * covar;
         this.t = t;
 
-        if (shown !== null) this.correction = { size: shown - this.ahead(this.asked), t: this.asked };
+        if (shown !== null) {
+            const size = shown.x - this.ahead(this.asked);
+            this.correction = { size, rate: shown.speed - this.aheadSpeed(this.asked) + size / this.ease, t: this.asked };
+        }
     }
 
     /** Where it will be at time t, going by the last measurement alone. */
     ahead(t) {
-        const { x, speed, noiseSpeed } = this;
-        const carried = speed ** 3 / (speed ** 2 + noiseSpeed ** 2);
-        return x + carried * Math.min(MAX_LOOK_AHEAD, Math.max(0, t - this.t));
+        return this.x + this.carried * Math.min(MAX_LOOK_AHEAD, Math.max(0, t - this.t));
+    }
+
+    /** Its speed then, by the same reckoning. */
+    aheadSpeed(t) {
+        return t - this.t < MAX_LOOK_AHEAD ? this.carried : 0;
+    }
+
+    /** The speed to carry forward: the measured one, less if it's no more than noise. */
+    get carried() {
+        return this.speed ** 3 / (this.speed ** 2 + this.noiseSpeed ** 2);
     }
 
     /** Where to draw it for time t, no more than MAX_LOOK_AHEAD past the last measurement. */
     at(t) {
         this.asked = t;
-        return this.ahead(t) + this.correction.size * Math.exp(-Math.max(0, t - this.correction.t) / EASE);
+        const { size, rate, t: since } = this.correction, dt = Math.max(0, t - since);
+        return this.ahead(t) + (size + rate * dt) * Math.exp(-dt / this.ease);
+    }
+
+    /** How fast the drawn position is moving at time t. */
+    speedAt(t) {
+        const { size, rate, t: since } = this.correction, dt = Math.max(0, t - since);
+        return this.aheadSpeed(t) + (rate - (size + rate * dt) / this.ease) * Math.exp(-dt / this.ease);
     }
 }
 
 /** Seconds. Further than this and a guess at where the head is going does more harm than good. */
 export const MAX_LOOK_AHEAD = 0.15;
-/** Seconds over which a correction is eased in. */
-const EASE = 0.08;
 /** Seconds without a measurement after which the old ones say nothing about the speed now. */
 const LONGEST_GAP = 0.5;
 
-/** The filters for the eye's three coordinates. Distance is measured the least steadily. */
+/**
+ * The filters for the eye's three coordinates, tuned by replaying a recorded session (recorder.js): the
+ * least uneven movement for about 60 ms of lag at most. Heads move fastest side to side; distance is
+ * measured the least steadily.
+ */
 export function eyeFilters() {
-    const across = { noise: 0.002, agility: 0.2, noiseSpeed: 0.03 };
     return {
-        x: new MotionFilter(across),
-        y: new MotionFilter(across),
-        z: new MotionFilter({ noise: 0.012, agility: 0.5, noiseSpeed: 0.1 })
+        x: new MotionFilter({ noise: 0.002, agility: 0.4, noiseSpeed: 0.02, ease: 0.04 }),
+        y: new MotionFilter({ noise: 0.002, agility: 0.1, noiseSpeed: 0.05, ease: 0.03 }),
+        z: new MotionFilter({ noise: 0.012, agility: 0.3, noiseSpeed: 0.12, ease: 0.03 })
     };
 }
 
